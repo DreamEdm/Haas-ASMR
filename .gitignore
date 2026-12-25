@@ -8,7 +8,6 @@
 *.pt
 *.pth
 *.part
-/README.md
 /backups/
 /logs/
 /outputs/
