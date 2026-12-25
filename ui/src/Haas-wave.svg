@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="110" height="110" viewBox="0 0 110 110" role="img" aria-label="Haas-ASMR">
+  <g transform="translate(0 3)" color="#151515"><g fill="currentColor">
+    <rect x="1" y="41" width="12" height="22" rx="6"/>
+    <rect x="19" y="22" width="12" height="60" rx="6"/>
+    <path d="M37 12a6 6 0 0 1 12 0v23c0 8 2 11 6 11s6-3 6-11V22a6 6 0 0 1 12 0v70a6 6 0 0 1-12 0V69c0-8-2-11-6-11s-6 3-6 11v13a6 6 0 0 1-12 0Z"/>
+    <rect x="79" y="25" width="12" height="54" rx="6"/>
+    <rect x="97" y="41" width="12" height="22" rx="6"/>
+  </g></g>
+</svg>
