@@ -26,14 +26,23 @@ def run_haas(work,device,args,report):
     with subprocess.Popen(cmd,cwd=ROOT,env={**os.environ,'TEMP':str(audio),'TMP':str(audio)},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',creationflags=subprocess.CREATE_NO_WINDOW) as p:
         detail=[]
+        stage='转录中'
+        labels={'cuda':'CUDA','vulkan':'Vulkan','cpu':'CPU'}
         for row in p.stdout:
             detail.append(row.strip())
+            backend=re.match(r'启动后端 (cuda|vulkan|cpu)$',row.strip())
+            if backend:
+                label=labels[backend[1]]
+                stage='转录中 · '+label
+                report('启动 '+label,0)
+            elif row.startswith('READY '):
+                report(stage,0)
             download=re.search(r'下载模型 ([0-9]+)%',row)
             if download:
                 report('下载日语模型',int(download[1])/100)
             match=re.search(r'进度 ([0-9.]+)/([0-9.]+)s',row)
             if match:
-                report('转录中',min(.98,float(match[1])/max(.01,float(match[2]))))
+                report(stage,min(.98,float(match[1])/max(.01,float(match[2]))))
         if p.wait():
             raise ValueError(' · '.join(detail[-4:])[:530] or 'Haas 转录失败')
         return next((x[4:] for x in detail if x.startswith('后处理 ') and 'anchor' in x),'')

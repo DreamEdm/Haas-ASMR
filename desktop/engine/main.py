@@ -32,12 +32,20 @@ def init(profile):
     folder.mkdir(exist_ok=True,parents=True)
     config={**deepcopy(INITIAL),**read(folder/'settings.json',{})}
     config.pop('review',None)
+    # The old generic GPU choice was stored as cuda. Use automatic selection on upgrade.
+    legacy_gpu='devicePolicy' not in config
+    if legacy_gpu:
+        if config['defaults'].get('device')=='cuda':
+            config['defaults']['device']='auto'
+        config['devicePolicy']=1
     config['effort']=migrate_effort(config['effort'])
     original=rules()
     rule_history=read(folder/'versions.json',{})
     queue=read(folder/'jobs.json',[])
     changed=threading.Event()
     for job in queue:
+        if legacy_gpu and job['status']!='done' and job.get('options',{}).get('device')=='cuda':
+            job['options']['device']='auto'
         if 'effort' in job.get('strategy',{}):
             job['strategy']['effort']=migrate_effort(job['strategy']['effort'])
         if job['status']=='running':

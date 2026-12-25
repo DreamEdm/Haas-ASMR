@@ -113,7 +113,7 @@ function Studio({j,i,select}:{j:Job,i:number,select:(i:number)=>void}){
    <div className="flex flex-col gap-2"><span className="text-sm font-medium">处理方式</span>
     <GlassTabs aria-label="处理方式" size="lg" value={o.mode} onValueChange={v=>edit({mode:v})} options={options(modes)}/>
    </div>
-   {o.mode!=='translate'&&<Select label="设备" val={o.device} set={device=>edit({device})} values={{auto:'自动',cpu:'CPU',cuda:'GPU'}}/>}
+   {o.mode!=='translate'&&<Select label="设备" val={o.device} set={device=>edit({device})} values={{auto:'自动（推荐）',cuda:'CUDA',vulkan:'Vulkan',cpu:'CPU'}}/>}
    {hasScript&&<Select label="模式" val={o.style} set={style=>edit({style})} values={{restore:'还原',polish:'润色'}}/>}
    <Select label="格式" val={o.format} set={format=>edit({format})} values={{vtt:'VTT',lrc:'LRC',ass:'ASS'}}/>
    <Select label="保存" val={o.save} set={save=>edit({save})} values={{beside:'原音旁',mapped:'映射目录',custom:'自定义'}}/>

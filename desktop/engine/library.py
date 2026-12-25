@@ -192,7 +192,7 @@ def plan(job,config):
     fmt=opt['format']
     if fmt not in ('vtt','lrc','ass'):
         raise ValueError('请选择输出格式')
-    if opt['mode'] not in ('asr','both','translate') or opt['style'] not in ('restore','polish') or opt['device'] not in ('auto','cpu','cuda'):
+    if opt['mode'] not in ('asr','both','translate') or opt['style'] not in ('restore','polish') or opt['device'] not in ('auto','cpu','cuda','vulkan'):
         raise ValueError('请检查处理选项')
     if opt['save']=='mapped' and (not config['library'] or not config['mapped']):
         raise ValueError('请先在设置里选择音声库和字幕库')

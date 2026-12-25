@@ -13,14 +13,16 @@
 | 转录并翻译 | 打开 `Haas-ASMR.exe`，在设置里填好翻译接口，拖入音频或作品目录，选择「转录并翻译」并加入队列 | 按轨导出中文字幕，可选 VTT、LRC、ASS |
 | 翻译已有字幕 | 把日语 VTT 拖入桌面端 | 复用原时间轴，无需重新识别音频 |
 | 用 CPU 转录 | 把音频拖到 `运行(转录)(CPU).bat` | 在原文件旁生成日语 SRT、VTT、LRC |
-| 用 NVIDIA 显卡转录 | 拖到 `运行(转录)(GPU).bat` | 在原文件旁生成日语 VTT |
+| 自动选择转录设备 | 拖到 `运行(转录)(GPU).bat` | 在原文件旁生成日语 VTT |
 | 集中保存字幕 | 拖到 `运行(转录)(GPU)(输出到当前文件夹).bat` | 在程序目录的 `输出` 文件夹生成日语 VTT |
 
 **首次转录**会从 Hugging Face 下载约 1.23 GB 的 [Haas-ja-v1.5 F16](https://huggingface.co/third-intelligence/Haas-ja-v1.5-GGUF/resolve/eee41edbda83f73f995d07d05a6e4444dbb32255/haas-ja-v1.5-f16.gguf)，通过 SHA-256 校验后保存在 `models/haas-ja-v1.5-f16.gguf`。网络受限时可以手动放好同名文件。模型就绪后，日语转录可离线运行，不需要 API 密钥。
 
 **首次翻译**需要在桌面端填写 Base URL、模型名和密钥，选择 Chat Completions、Responses 或 Anthropic Messages。建议先测试连接。BAT 负责日语转录，中文翻译由桌面端调用你指定的服务完成。
 
-**运行环境**为 Windows x64、.NET Framework 4.8、WebView2 Runtime 和支持 AVX2、FMA 的处理器。便携包自带运行所需的 Python 和 FFmpeg。没有 NVIDIA 显卡可选 CPU。双击 `运行环境检测.bat` 可用两秒测试音检查实际推理，缺少模型时也会触发下载。
+**运行环境**为 Windows x64、.NET Framework 4.8、WebView2 Runtime 和支持 AVX2、FMA 的处理器。便携包自带运行所需的 Python 和 FFmpeg。
+
+**自动选卡**需要带有 `bin/haas-vulkan.exe` 的新版便携包。v1.0.0 只提供 CUDA 与 CPU。新版桌面端默认选择「自动」，两个 GPU 批处理也会依次尝试 NVIDIA CUDA、Vulkan（包括兼容的 AMD 和 Intel 显卡）、CPU。启动或推理失败时，程序会用下一种后端从头重试当前音频。桌面端也可指定 CUDA、Vulkan 或 CPU。双击 `运行环境检测.bat` 可用两秒测试音检查实际推理，缺少模型时也会触发下载。
 
 ## 从语音到字幕
 

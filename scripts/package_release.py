@@ -17,8 +17,8 @@ def sha(p):
         return hashlib.file_digest(f,'sha256').hexdigest().upper()
 
 def normalize_diagnostics(p):
-    # Only in our own two native worker copies. Preserve offsets and source filenames.
-    pattern=re.compile(rb'[a-zA-Z]:[\\/][ -~]{1,240}?[\\/]_deps[\\/](?=ggml-src[\\/]src[\\/])')
+    # Only in our own native worker copies. Preserve offsets and source filenames.
+    pattern=re.compile(rb'[a-zA-Z]:[\\/][ -~]{1,240}?[\\/](?=(?:ggml-src|ggml-\d+\.\d+\.\d+)[\\/]src[\\/])')
     import mmap
     with p.open('r+b') as f, mmap.mmap(f.fileno(),0) as image:
         for m in pattern.finditer(image):
@@ -58,8 +58,11 @@ def package(dest,source):
         out=copy(ROOT/file)
         if sha(out)!=digest:
             raise ValueError('Check native manifest: '+file)
-        if out.name in ('haas-worker.exe','haas-cpu.exe'):
+        if out.name in ('haas-worker.exe','haas-cpu.exe','haas-vulkan.exe'):
             normalize_diagnostics(out)
+    for exe in ('Haas.exe','Haas-DesktopWorker.exe','haas-worker.exe','haas-vulkan.exe','haas-cpu.exe'):
+        if not (dest/'bin'/exe).is_file():
+            raise FileNotFoundError('Incomplete native manifest: '+exe)
     listing=[sha(p)+'  '+str(p.relative_to(dest)) for p in sorted(dest.rglob('*')) if p.is_file()]
     (dest/'licenses/portable-sha256.txt').write_text('\n'.join(listing)+'\n',encoding='utf-8')
 

@@ -12,9 +12,11 @@ if(!$VSRoot){throw 'Set -VSRoot to your Visual Studio tools installation'}
 if(!$NinjaDir){$NinjaDir=Join-Path $VSRoot 'Common7\IDE\CommonExtensions\Microsoft\CMake\Ninja'}
 $env:PATH="$NinjaDir;$env:PATH"
 $vc=Join-Path $VSRoot 'VC\Auxiliary\Build\vcvars64.bat'
-$vars= & $env:ComSpec /d /s /c ('""'+$vc+'" >nul && set"')
+$vars= & $env:ComSpec /d /c ('call "'+$vc+'" >nul && set')
 if($LASTEXITCODE){throw 'Cannot initialize MSVC'}
 foreach($line in $vars){if($line -match '^([^=]+)=(.*)$'){[Environment]::SetEnvironmentVariable($Matches[1],$Matches[2],'Process')}}
+$env:CC='cl'
+$env:CXX='cl'
 if((git -C upstream/Haas-ASR rev-parse HEAD) -ne 'e8764a8b01a3db66b1260eb43b424c3a3536828a'){throw 'commit mismatch'}
 $b=$BuildDir
 New-Item -ItemType Directory $b -Force|Out-Null
@@ -25,4 +27,9 @@ $b="$b\cpu"
 New-Item -ItemType Directory $b -Force|Out-Null
 Copy-Item upstream\Haas-ASR\ondevice\gguf $b -Recurse -Force
 .\scripts\cpu.ps1
+$b=Join-Path $BuildDir 'vulkan'
+New-Item -ItemType Directory $b -Force|Out-Null
+Copy-Item upstream\Haas-ASR\ondevice\gguf $b -Recurse -Force
+.\scripts\cpu.ps1 -Vulkan
 .\scripts\compile.ps1
+.\scripts\compile.ps1 -Desktop

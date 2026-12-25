@@ -10,4 +10,5 @@ FFmpeg and ffprobe N-126574-g912208af28-20260915. GPLv3 see FFmpeg-GPLv3.txt. ht
 Liquid Glass https://github.com/bilalgursen/liquid-glass/tree/38ed8b9b2792e80cc6878230f395318a9c1d4d61 (MIT, unchanged components).
 Windows desktop uses .NET 10.0.13, WebView2 SDK 1.0.3800.47, Windows App SDK 2.7.2, Python 3.13.11 embeddable x64 and pypdf 6.11.0.
 UI dependencies are pinned in ui/package-lock.json. See scripts/build-desktop.ps1 for official package sources.
-The portable package normalizes local ggml source paths in diagnostic text of the two custom native workers.
+The portable package normalizes local ggml source paths in diagnostic text of the custom native workers.
+Vulkan worker: ggml v1.2.0, MSVC 14.44 static CRT, Vulkan headers/loader 1.4.370, SPIRV-Headers 1.4.350.1 and shaderc 2026.5 (build tools from conda-forge). The runtime uses the Vulkan loader provided by the graphics driver.

@@ -10,10 +10,10 @@ setlocal EnableDelayedExpansion
 set "HAAS_RAW=!cmdcmdline!"
 setlocal DisableDelayedExpansion
 if defined HAAS_FORMATS goto selected_formats
-"%~dp0bin\Haas.exe" --drop --cuda
+"%~dp0bin\Haas.exe" --drop --auto
 goto done
 :selected_formats
-"%~dp0bin\Haas.exe" --drop --cuda --formats "%HAAS_FORMATS%"
+"%~dp0bin\Haas.exe" --drop --auto --formats "%HAAS_FORMATS%"
 :done
 set "rc=%errorlevel%"
 pause

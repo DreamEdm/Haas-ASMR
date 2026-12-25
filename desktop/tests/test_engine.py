@@ -81,6 +81,20 @@ class TestEngine(unittest.TestCase):
         self.v.write_text(self.body,encoding='utf8')
         main.init(self.home/'profile')
 
+    def test_device_defaults_on_upgrade(self):
+        profile=self.home/'profile'
+        main.save(profile/'jobs.json',[dict(status='queued',options={'device':'cuda'})])
+        for previous,expected in [('cuda','auto'),('auto','auto'),('cpu','cpu')]:
+            main.save(profile/'settings.json',dict(defaults={**main.DEFAULTS,'device':previous}))
+            main.init(profile)
+            self.assertEqual(main.config['defaults']['device'],expected)
+            self.assertEqual(main.queue[0]['options']['device'],'auto')
+        for device in ('vulkan','cuda','cpu','auto'):
+            main.config['defaults']['device']=device
+            main.save(profile/'settings.json',main.config)
+            main.init(profile)
+            self.assertEqual(main.config['defaults']['device'],device)
+
     def test_protocols(self):
         Mock.retry=True
         server=http.server.HTTPServer(('127.0.0.1',0),Mock)

@@ -19,6 +19,7 @@ class Haas {
  if(p==null)return;
  try{p.StandardInput.Close();if(!p.WaitForExit(2000))Kill(p);p.WaitForExit();}catch{Kill(p);}finally{p.Dispose();}
  }
+ static readonly string[] Backends={"cuda","vulkan","cpu"};
  static void EnvironmentCheck(){
  Say("Windows x64 / CLR "+Environment.Version+" / "+root);
  var release=Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full","Release",0);
@@ -30,29 +31,34 @@ class Haas {
  Run("ffmpeg","-nostdin -v error -f lavfi -i sine=frequency=440:sample_rate=16000:duration=2 -f s16le "+Q(pcm));
  VerifyModel();
  Say("[通过] 模型 SHA-256");
- bool cpu=false,gpu=false;
- foreach(var backend in new[]{"cpu","cuda"}){
+ string preferred=null;
+ foreach(var backend in Backends){
  device=backend;
  try{
  Load();
  using(var fs=File.OpenRead(pcm))Infer(fs,0,"check");
- if(device=="cpu")cpu=true;else gpu=true;
+ if(preferred==null)preferred=backend;
  Say("[通过] "+backend+" 实际推理");
  }catch(Exception e)when(!cancel){Say("[不可用] "+backend+" "+e.Message);}
  finally{StopWorker();}
  }
- if(!gpu&&!cpu)throw new Exception("没有可用后端，请检查 CPU 指令集、运行库及驱动");
- Say("推荐使用 "+(gpu?"GPU":"CPU")+(cpu?"":"，CPU 回退不可用"));
+ if(preferred==null)throw new Exception("没有可用后端，请检查 CPU 指令集、运行库及驱动");
+ Say("自动模式首选 "+preferred.ToUpperInvariant());
  }finally{File.Delete(pcm);}
  }
  static List<Anchor> Transcribe(FileStream fs,long off,string f){
  VerifyModel();
- try{Load();return Infer(fs,off,f);}
- catch(Exception e)when(automatic&&device=="cuda"&&!cancel){
- StopWorker();
- if(cancel)throw new OperationCanceledException();
- Say("GPU 不可用："+e.Message.TrimEnd('。')+"。改用 CPU 从头重试，后续文件继续使用 CPU。");
- device="cpu";fs.Position=0;Load();return Infer(fs,off,f);
+ while(true){
+   if(cancel)throw new OperationCanceledException();
+   try{Load();return Infer(fs,off,f);}
+   catch(Exception e)when(automatic && device!="cpu" && !cancel){
+     StopWorker();
+     if(cancel)throw new OperationCanceledException();
+     string next=Backends[Array.IndexOf(Backends,device)+1];
+     Say(device+" 不可用："+e.Message.TrimEnd('。')+"。改用 "+next+" 从头重试。");
+     fs.Position=0;
+     device=next;
+   }
  }
  }
  static int ok,skip,bad,conf;
@@ -148,11 +154,13 @@ class Haas {
  if(worker!=null&&!worker.HasExited)return;
  var sw=Stopwatch.StartNew();
  VerifyModel();
- worker=Start(device=="cpu"?"haas-cpu":"haas-worker",device,true);
+ string exe=device=="cuda"?"haas-worker":"haas-"+device;
+ Say("启动后端 "+device);
+ worker=Start(exe,device,true);
  var loading=worker.StandardOutput.ReadLineAsync();
  if(!loading.Wait(TimeSpan.FromMinutes(5))){Kill(worker);throw new Exception(device+" 启动超时");}
  var ready=loading.GetAwaiter().GetResult();
- if(ready==null||!ready.StartsWith("READY ")){
+ if(ready==null||!ready.StartsWith("READY ")||(device=="vulkan"&&!ready.StartsWith("READY Vulkan",StringComparison.OrdinalIgnoreCase))){
  StopWorker();
  throw new Exception(device+" 初始化失败，请检查驱动、显存及 bin 运行库");
  }
@@ -523,6 +531,7 @@ class Haas {
  case "--auto":automatic=true;device="cuda";break;
  case "--cpu":automatic=false;device="cpu";break;
  case "--cuda":automatic=false;device="cuda";break;
+ case "--vulkan":automatic=false;device="vulkan";break;
  case "--drop":drop=true;break;
  case "--central":central=true;break;
  case "--debug":debug=true;break;
@@ -540,7 +549,7 @@ class Haas {
  foreach(var key in new[]{Q(self),self})if(body.StartsWith(key,StringComparison.OrdinalIgnoreCase)){paths.AddRange(Split(body.Substring(key.Length)));break;}
  if(paths.Count==0){Console.WriteLine("请拖入文件或目录，或粘贴路径后回车（长列表可用 EXE --list）");var input=Console.ReadLine()??"";if(File.Exists(input)||Directory.Exists(input))paths.Add(input);else paths.AddRange(Split(input));}
  }
- if(paths.Count==0)throw new Exception("用法 Haas.exe [--auto|--cpu|--cuda] [--formats srt,vtt,lrc,txt] [--central] [--haas] [--track N] [--postprocess off|script|full] [--script 台本或目录] [--build-bank 目录|--bank 目录] 文件或目录，或 --list 清单");
+ if(paths.Count==0)throw new Exception("用法 Haas.exe [--auto|--cpu|--cuda|--vulkan] [--formats srt,vtt,lrc,txt] [--central] [--haas] [--track N] [--postprocess off|script|full] [--script 台本或目录] [--build-bank 目录|--bank 目录] 文件或目录，或 --list 清单");
  if(!new[]{"off","script","full"}.Contains(cfg.postprocess))throw new Exception("请使用 --postprocess off|script|full");
  if(scriptArg!=""&&!File.Exists(scriptArg)&&!Directory.Exists(scriptArg))throw new Exception("指定台本不存在 "+scriptArg);
  if(scriptArg!=""&&cfg.postprocess=="off")throw new Exception("--script 和 off 不能同时使用");
