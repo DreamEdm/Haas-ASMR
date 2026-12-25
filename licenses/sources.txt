@@ -4,11 +4,15 @@ ggml v1.2.0 https://github.com/ggml-org/ggml/archive/refs/tags/v1.2.0.tar.gz
 SHA256 ed0e3f032e719572b14b420f4c01b16ac3cc38e8164c2ed4e0f7ea126102db42. MIT in LICENSE.
 Model https://huggingface.co/third-intelligence/Haas-ja-v1.5-GGUF/resolve/eee41edbda83f73f995d07d05a6e4444dbb32255/haas-ja-v1.5-f16.gguf
 Apache-2.0. SHA256 080e6402dfdedc048c686107aa5b0f8747d83dd7521f0c110df236374f48dd42. 1235063584 bytes.
-CUDA 12.4.131 runtime and cuBLAS from local CUDA Toolkit bin. NVIDIA EULA.txt.
 Visual C++ 14.29.30133 x64 CRT and OpenMP from VS2019 BuildTools VC/Redist/MSVC. ThirdPartyNotices.txt. https://visualstudio.microsoft.com/license-terms/vs2019-ga-diagnosticbuildtools/
-FFmpeg and ffprobe N-126574-g912208af28-20260915. GPLv3 see FFmpeg-GPLv3.txt. https://github.com/FFmpeg/FFmpeg/tree/912208af28 . Build options in ffmpeg-version.txt. Independent binary distributor and exact corresponding dependency sources unverified.
+FFmpeg and ffprobe 8.1.4, LGPL-2.1-or-later, see FFmpeg-LGPLv2.1.txt. https://ffmpeg.org/releases/ffmpeg-8.1.4.tar.xz
+SHA256 8155bdaf6640bfcec206d543a152832d1737a225eb64edf7d9e4f912f0f04bac. Build options: scripts/build-ffmpeg.sh.
+Fusion shares the embedded interpreter and NumPy. Additional wheels from PyPI are pinned in scripts/fusion-wheels.txt. Licenses are included under desktop/runtime/fusion_deps.
 Liquid Glass https://github.com/bilalgursen/liquid-glass/tree/38ed8b9b2792e80cc6878230f395318a9c1d4d61 (MIT, unchanged components).
 Windows desktop uses .NET 10.0.13, WebView2 SDK 1.0.3800.47, Windows App SDK 2.7.2, Python 3.13.11 embeddable x64 and pypdf 6.11.0.
+Windows PDF readers and ONNX Runtime use wheels from https://pypi.org/ pinned in scripts/pdf-wheels.txt. License files are included under desktop/runtime/pdf_deps in the distribution.
+PDF font inspection uses fontTools 4.69.1 (MIT), https://pypi.org/project/fonttools/4.69.1/. See desktop/runtime/pdf_deps/fonttools-4.69.1.dist-info/licenses/ for LICENSE and LICENSE.external.
+Optional Japanese OCR downloads: https://github.com/ndl-lab/ndlocr-lite/tree/2.0.0 (DEIM detector, PARSeq and charset) and https://huggingface.co/misterantibully/manabu-manga-ocr-int8/tree/6b928914ad13726d61bb81b3aca87d7d88f7fd58 (community INT8 conversion of https://huggingface.co/kha-white/manga-ocr-base). File hashes in desktop/engine/ocr_models.py.
 UI dependencies are pinned in ui/package-lock.json. See scripts/build-desktop.ps1 for official package sources.
 The portable package normalizes local ggml source paths in diagnostic text of the custom native workers.
 Vulkan worker: ggml v1.2.0, MSVC 14.44 static CRT, Vulkan headers/loader 1.4.370, SPIRV-Headers 1.4.350.1 and shaderc 2026.5 (build tools from conda-forge). The runtime uses the Vulkan loader provided by the graphics driver.

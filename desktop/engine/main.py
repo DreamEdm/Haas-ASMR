@@ -12,13 +12,16 @@ import re
 
 import jobs
 import library
+import prepare_script
+from ocr_models import MODELS, ModelStore
 from gateway import Gateway,address,protect
 from streaming import EFFORTS, migrate_effort
 from storage import CATEGORIES,digest,read,rules,save,inside
 
 DEFAULTS=dict(save='beside',target='',mode='both',style='restore',device='auto',format='vtt',fill=False)
 INITIAL=dict(effort='medium',joint=3,stream=True,protocol='chat/completions',base='',secret='',model='',library='',mapped='',
-             theme='light',retention=CATEGORIES,defaults=DEFAULTS,revision='default')
+             theme='light',retention=CATEGORIES,defaults=DEFAULTS,revision='default',
+             pdfEngine=prepare_script.DEFAULT_PDF_ENGINE,pdfRepair=True,ocrModel='off')
 lock=threading.RLock()
 send_lock=threading.Lock()
 
@@ -27,24 +30,24 @@ def emit(**kwargs):
         print(json.dumps(kwargs,ensure_ascii=False),flush=True)
 
 def init(profile):
-    global folder,config,queue,rule_history,original,changed
+    global folder,config,queue,rule_history,original,changed,ocr_store,reading_scripts
     folder=profile
+    reading_scripts=set()
+    ocr_store=ModelStore(folder/'ocr')
     folder.mkdir(exist_ok=True,parents=True)
     config={**deepcopy(INITIAL),**read(folder/'settings.json',{})}
     config.pop('review',None)
-    # The old generic GPU choice was stored as cuda. Use automatic selection on upgrade.
-    legacy_gpu='devicePolicy' not in config
-    if legacy_gpu:
-        if config['defaults'].get('device')=='cuda':
-            config['defaults']['device']='auto'
-        config['devicePolicy']=1
+    # v1.0 stored GPU as cuda, and v1.1 also allowed explicit CUDA.
+    if config['defaults'].get('device')=='cuda':
+        config['defaults']['device']='auto'
+    config.pop('devicePolicy',None)
     config['effort']=migrate_effort(config['effort'])
     original=rules()
     rule_history=read(folder/'versions.json',{})
     queue=read(folder/'jobs.json',[])
     changed=threading.Event()
     for job in queue:
-        if legacy_gpu and job['status']!='done' and job.get('options',{}).get('device')=='cuda':
+        if job.get('options',{}).get('device')=='cuda':
             job['options']['device']='auto'
         if 'effort' in job.get('strategy',{}):
             job['strategy']['effort']=migrate_effort(job['strategy']['effort'])
@@ -212,9 +215,107 @@ def remove_items(job,paths=None):
     status()
     return dict(message=message)
 
+def pdf_reader():
+    settings=config
+    return prepare_script.PdfReader(settings['pdfEngine'],settings['ocrModel'],ocr_store,
+                                    repair=settings.get('pdfRepair',True),cache_dir=folder/'pdf-fonts')
+
+def attach_script(msg):
+    # OCR can take seconds per page. Keep the queue and UI responsive during import.
+    with lock:
+        job=next((j for j in queue if j['id']==msg.get('id') and not j.get('hidden')),None)
+        if not job or job['status'] not in ('draft','failed','waiting'):
+            raise ValueError('作品不存在或已提交')
+        bulk=msg['cmd']=='scriptFolder'
+        tracks=deepcopy(job['tracks'])
+        if job['id'] in reading_scripts:
+            raise ValueError('请等待当前台本读取完成')
+        reading_scripts.add(job['id'])
+    try:
+        path=Path(msg['path'])
+        snapshots=folder/'cache'/job['id']/'scripts'
+        if bulk:
+            if not msg['path'] or not path.is_dir():
+                raise ValueError('请选择有效的台本文件夹')
+            choices=library.match_script_folder(tracks,path,pdf_reader(),snapshots)
+            if len(choices)!=len(tracks):
+                raise ValueError('台本匹配结果与音轨数量不符')
+        else:
+            index=msg['track']
+            extra=library.candidates(tracks[index],[path],Path(job['home']),True,
+                                     reader=pdf_reader(),snapshots=snapshots)
+            if not extra:
+                raise ValueError('无法读取台本，请检查文件内容')
+            if extra[0].get('invalid'):
+                raise ValueError(extra[0]['hint'])
+        with lock:
+            if (not any(j is job for j in queue) or job.get('hidden')
+                    or job['status'] not in ('draft','failed','waiting')):
+                raise ValueError('作品已变更，请重新选择台本')
+            # Merge into the latest options and reference flags, never the scan copy.
+            edited=deepcopy(job)
+            if bulk:
+                count=matched=pending=missing=kept=0
+                for track,items in zip(edited['tracks'],choices):
+                    if track.get('scriptManual'):
+                        kept+=1
+                    elif not items:
+                        missing+=1
+                    else:
+                        count+=len(items)
+                        library.attach(track,items)
+                        if track['pick']==-2:
+                            pending+=1
+                        else:
+                            matched+=1
+                message=f'候选 {count} 个，匹配 {matched} 轨，待确认 {pending} 轨，未匹配 {missing} 轨（保留原选择）'
+                if kept:
+                    message+=f'，保留手选 {kept} 轨'
+                if not count:
+                    return dict(message=message)
+                waiting=any(t['pick']==-2 for t in edited['tracks'])
+                edited.update(status='waiting' if waiting else 'draft',error='')
+            else:
+                track=edited['tracks'][index]
+                library.attach(track,extra)
+                track['scriptManual']=track['pick']>=0
+                if edited['status']=='waiting' and all(t['pick']!=-2 for t in edited['tracks']):
+                    edited['status']='draft'
+            preview(edited)
+            save(folder/'jobs.json',[edited if j is job else j for j in queue])
+            job.update(edited)
+            status()
+            if bulk:
+                return dict(message=message)
+    finally:
+        with lock:
+            reading_scripts.discard(job['id'])
+
+def refresh_job(job):
+    preview(job)
+    if job['status']=='waiting' and not any(t['pick']==-2 for t in job['tracks']):
+        job['status']='draft'
+    commit()
+
 def handle(msg):
     global config,queue
     cmd=msg['cmd']
+    if cmd=='ocrStatus':
+        return ocr_store.status()
+    if cmd in ('ocrDownload','ocrRemove'):
+        model=msg['model']
+        if model not in MODELS:
+            raise ValueError('请选择有效的 OCR 模型')
+        if cmd=='ocrDownload':
+            ocr_store.download(model)
+            return dict(message='OCR 模型下载完成',**ocr_store.status())
+        with lock:
+            if config['ocrModel']==model:
+                raise ValueError('请先切换或关闭 OCR 并保存设置')
+            ocr_store.remove(model)
+        return dict(message='OCR 模型已删除',**ocr_store.status())
+    if cmd in ('script','scriptFolder'):
+        return attach_script(msg)
     if cmd=='scan':
         paths=msg['paths']
         groups=[[p] for p in paths if Path(p).is_dir()]
@@ -224,7 +325,7 @@ def handle(msg):
         errors=[]
         for group in groups:
             try:
-                j=library.discover(group,config['defaults'])
+                j=library.discover(group,config['defaults'],pdf_reader(),folder/'cache')
                 with lock:
                     preview(j)
                     queue.append(j)
@@ -247,12 +348,19 @@ def handle(msg):
             return
         if cmd=='settings':
             change=connection(msg)
-            for field in ('library','mapped','theme'):
+            for field in ('library','mapped','theme','pdfEngine','ocrModel'):
                 change[field]=msg.get(field,config[field])
+            if change['pdfEngine'] not in prepare_script.PDF_ENGINES:
+                raise ValueError('请选择有效的 PDF 解析库')
+            model=change['ocrModel']
+            if model!='off' and (model not in MODELS or not ocr_store.ready(model)):
+                raise ValueError('请先下载所选 OCR 模型')
             if msg.get('joint',config['joint']) not in (1,2,3):
                 raise ValueError('翻译策略无效')
-            for field in ('joint','stream'):
+            for field in ('joint','stream','pdfRepair'):
                 change[field]=msg.get(field,config[field])
+            if not isinstance(change['pdfRepair'],bool):
+                raise ValueError('PDF 智能修复开关无效')
             retention={k:int(msg['retention'][k]) for k in CATEGORIES}
             if any(n < -1 or n>36500 for n in retention.values()):
                 raise ValueError('保留天数须在 -1 到 36500 之间')
@@ -286,6 +394,8 @@ def handle(msg):
         j=next((j for j in queue if j['id']==msg.get('id') and not j.get('hidden')),None)
         if not j:
             raise ValueError('作品不存在')
+        if j['id'] in reading_scripts and cmd in ('dismiss','removeFiles','queue','pick'):
+            raise ValueError('请等待当前台本读取完成')
         if cmd=='withdraw' and j['status']=='queued':
             j.update(status='draft',phase='已退回')
             commit()
@@ -300,18 +410,14 @@ def handle(msg):
             for k,v in msg['changes'].items():
                 if k in DEFAULTS:
                     j['options'][k]=v
-        elif cmd in ('script','pick','reference'):
+        elif cmd in ('pick','reference'):
             t=j['tracks'][msg['track']]
-            if cmd=='script':
-                extra=library.candidates(t,[Path(msg['path'])],Path(j['home']),True)
-                if not extra or any(e.get('invalid') for e in extra):
-                    raise ValueError('无法读取台本，请使用带文字层的 PDF 或 TXT')
-                library.attach(t,extra)
             if cmd=='pick':
                 pick=int(msg['pick'])
                 if pick < -1 or pick>=len(t['scripts']) or pick>=0 and t['scripts'][pick].get('invalid'):
                     raise ValueError('请选择可用台本')
                 t['pick']=pick
+                t['scriptManual']=True
             if cmd=='reference':
                 t['reference']=bool(msg['checked'])
         elif cmd=='queue':
@@ -342,22 +448,23 @@ def handle(msg):
             return dict(message='已加入队列')
         else:
             raise ValueError('不支持的操作')
-        preview(j)
-        if j['status']=='waiting' and not any(t['pick']==-2 for t in j['tracks']):
-            j['status']='draft'
-        commit()
+        refresh_job(j)
 
 def dispatch(msg):
     try:
+        if msg['cmd'] in ('script','scriptFolder'):
+            emit(type='scan',delta=1)
         result=handle(msg) or {}
         emit(type='reply',seq=msg.get('seq'),**result)
     except Exception as ex:
         emit(type='error',seq=msg.get('seq'),message=str(ex)[:600] or type(ex).__name__)
     finally:
-        if msg.get('cmd')=='scan':
+        if msg.get('cmd') in ('scan','script','scriptFolder'):
             emit(type='scan',delta=-1)
 
 if __name__=='__main__':
+    # The host treats every stdout line as a JSON message.
+    os.environ['PYMUPDF_MESSAGE']='logging:'
     sys.stdout.reconfigure(encoding='utf-8')
     sys.stdin.reconfigure(encoding='utf-8-sig')
     init(Path(sys.argv[1]))
@@ -365,7 +472,7 @@ if __name__=='__main__':
     pool=ThreadPoolExecutor(max_workers=2)
     for line in sys.stdin:
         msg=json.loads(line)
-        if msg['cmd'] in ('scan','models','test'):
+        if msg['cmd'] in ('scan','script','scriptFolder','models','test','ocrDownload'):
             pool.submit(dispatch,msg)
         else:
             dispatch(msg)

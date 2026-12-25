@@ -2,11 +2,88 @@ import {useState,useEffect} from 'react'
 import {GlassButton,GlassTabs} from '@/components/liquid-glass'
 import {GlassInput} from '@/components/liquid-glass/glass-input'
 import {GlassSelect} from '@/components/liquid-glass/glass-select'
-import {FolderOpen,RefreshCw,Upload,Check,ChevronRight} from 'lucide-react'
+import {FolderOpen,RefreshCw,Upload,Check,ChevronRight,Download,Trash2} from 'lucide-react'
 import {Field,FieldLabel} from '@ui-sdk/react/field'
 import {send,call,options,Config,Rules} from './bridge'
 
-const sections={api:'模型连接',rules:'翻译规则',paths:'目录映射',cache:'缓存管理'}
+const sections={api:'模型连接',rules:'翻译规则',paths:'目录映射',cache:'缓存管理',script:'台文转录'}
+const pdfEngines={pypdf:'pypdf',pymupdf:'PyMuPDF',pdfplumber:'pdfplumber'}
+const ocrNames={ndl:'NDLOCR-Lite',manga:'Manga OCR'}
+type OcrStatus={
+ models:Record<string,{ready:boolean,partial:boolean,missing:number}>
+ progress:{model:string,done:number,total:number}|null
+}
+
+function ScriptPreferences({value,saved,change}:{value:Config,saved:string,change:(part:Partial<Config>)=>void}){
+ const [status,setStatus]=useState<OcrStatus>()
+ const [pending,setPending]=useState('')
+ const [confirm,setConfirm]=useState('')
+ const downloading=status?.progress?.model
+ const busy=!!pending||!!downloading
+ useEffect(()=>{
+   let active=true
+   let timer:number
+   const refresh=async()=>{
+     try{
+       const result:OcrStatus=await call('ocrStatus')
+       if(!active)return
+       setStatus(result)
+       if(result.progress||pending)timer=window.setTimeout(refresh,600)
+     }catch{/* bridge displays the error */}
+   }
+   void refresh()
+   return ()=>{active=false;window.clearTimeout(timer)}
+ },[pending])
+ const manage=async(model:string,remove=false)=>{
+   setConfirm('')
+   setPending(model)
+   try{
+     const result=await call(remove?'ocrRemove':'ocrDownload',{model})
+     setStatus(result)
+     if(remove&&value.ocrModel===model)change({ocrModel:'off'})
+   }catch{/* bridge displays the error */}
+   finally{setPending('')}
+ }
+ const choices=options(ocrNames).map(item=>({...item,disabled:!status?.models[item.value].ready}))
+ return <>
+  <div className="strategy">
+   <GlassSelect label="PDF 解析库" className="w-full" options={options(pdfEngines)} value={value.pdfEngine}
+    onValueChange={pdfEngine=>pdfEngine&&change({pdfEngine})}/>
+   <GlassSelect label="OCR 模型" className="w-full" options={[{value:'off',label:'关闭'},...choices]}
+    value={value.ocrModel} onValueChange={ocrModel=>ocrModel&&change({ocrModel})}/>
+  </div>
+  <div className="pdf-repair">
+   <label className="rowline"><input type="checkbox" checked={value.pdfRepair??true}
+    onChange={e=>change({pdfRepair:e.target.checked})}/>智能修复 PDF 文字编码</label>
+   <small>自动恢复竖排文字、缺失字符及异常字体映射，保留原文标点和特殊符号。</small>
+  </div>
+  <div className="ocr-models">
+   <h3>下载 OCR 模型</h3>
+   <small>下载后可在上方选择模型，离线使用。保存后请重新选择 PDF。</small>
+   {Object.entries(ocrNames).map(([key,label])=>{
+     const info=status?.models[key]
+     const progress=downloading===key?status?.progress:null
+     const percent=progress?.total?Math.floor(100*progress.done/progress.total):0
+     const selected=saved===key
+     return <div key={key} className="spread wrap ocr-item">
+      <div><strong>{label}</strong> <small>{key==='manga'?'ONNX · INT8':'ONNX'}</small>
+       <p role="status">{progress?'下载中 '+percent+'%':!info?'正在检查…':info.ready?
+        (selected?'使用中，切换并保存后可删除':'已下载'):('需下载 '+(info.missing/1048576).toFixed(1)+' MiB')}</p>
+       {progress&&<progress aria-label={label+' 下载进度'} max={100} value={percent}/>}
+      </div>
+      <div className="rowline">
+       {confirm===key?<><GlassButton onClick={()=>setConfirm('')}>取消</GlassButton>
+        <GlassButton disabled={busy} onClick={()=>manage(key,true)}>确认删除</GlassButton></>:<>
+        {info?.partial&&!selected&&<GlassButton disabled={busy} icon={<Trash2/>} onClick={()=>setConfirm(key)}>删除</GlassButton>}
+        {!info?.ready&&<GlassButton disabled={!info||busy} icon={<Download/>} onClick={()=>manage(key)}>
+         {progress?'下载中':info?.partial?'继续下载':'下载'}</GlassButton>}
+       </>}
+      </div>
+     </div>
+   })}
+  </div>
+ </>
+}
 const levels={low:'低',medium:'中',high:'高'}
 const protocols={'chat/completions':'Chat Completions',responses:'Responses',messages:'Anthropic Messages'}
 const types:Record<string,string>={ja:'日语 VTT 与转录记录',zh:'中文 VTT 工作稿',summary:'作品摘要',batches:'翻译批次',scripts:'台本清洗副本',bank:'补音参考库',audio:'临时音频副本'}
@@ -52,6 +129,7 @@ export default function Preferences({data,chosen}:Props){
   </div></nav>
   <div className="form" key={tab}>
   <h2>{sections[tab as keyof typeof sections]}</h2>
+  {tab==='script'&&<ScriptPreferences value={c} saved={data.config.ocrModel} change={change}/>}
   {tab==='api'&&<>
    <GlassTabs options={options(protocols)} value={c.protocol} onValueChange={protocol=>{change({protocol});list([])}} aria-label="接口协议"/>
    <Input label="Base URL" value={c.base} hint="https://example.com/v1" set={base=>{change({base});list([]);setKey('')}}/>

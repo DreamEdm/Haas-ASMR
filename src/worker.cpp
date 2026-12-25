@@ -20,7 +20,7 @@ int main(int argc,char** argv){
    if(dev.find("Vulkan")==std::string::npos) throw std::runtime_error("Vulkan unavailable");
    dev+=" ("+std::string(ggml_backend_dev_description(ggml_backend_get_device(m.backend)))+")";
   }
-  if(m.hp.sample_rate!=16000 || (std::string(argv[1])=="cuda" && dev.find("CUDA")==std::string::npos)) throw std::runtime_error("backend/sample rate mismatch");
+  if(m.hp.sample_rate!=16000) throw std::runtime_error("backend/sample rate mismatch");
   std::cout<<"READY "<<dev<<" "<<step<<std::endl;
   uint64_t left;
   while(std::cin.read((char*)&left,8)){

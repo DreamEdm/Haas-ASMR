@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -eu
+# Run in the unpacked FFmpeg 8.1.4 source tree with the x64 MSVC environment.
+export VSLANG=1033
+./configure --extra-cflags=-I./libavcodec --toolchain=msvc --arch=x86_64 --target-os=win64 --disable-x86asm --disable-debug --disable-doc --disable-network --disable-autodetect --disable-ffplay --disable-everything --disable-hwaccels --enable-small --enable-protocol=file,pipe --enable-indev=lavfi --enable-demuxer=wav,w64,mp3,flac,mov,aac,ogg,asf,matroska,avi,flv,live_flv,mpegts,mpegps,ac3,eac3,dts,pcm_s16le,srt,webvtt,lrc --enable-muxer=wav,pcm_s16le,flac,null --enable-parser=aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis,h264,hevc,mpeg4video,mpegvideo,vp9,av1 --enable-decoder='pcm_*,adpcm_*,aac,aac_latm,alac,mp1,mp1float,mp2,mp2float,mp3,mp3float,mp3adu,mp3adufloat,mp3on4,mp3on4float,flac,vorbis,opus,wmav1,wmav2,wmapro,wmalossless,wmavoice,ac3,ac3_fixed,eac3,dca,truehd,mlp,tta,wavpack,als,ape,atrac3,atrac3p,nellymoser,qdm2,qdmc,amrnb,amrwb,wrapped_avframe' --enable-encoder=pcm_s16le,flac --enable-filter=sine,anullsrc,anull,aformat,aresample,atrim,asetpts,abuffer,abuffersink,pan,areverse,silenceremove,volume,asplit,amix,concat
+make -j6 ffmpeg.exe ffprobe.exe

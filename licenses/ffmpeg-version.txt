@@ -1,12 +1,12 @@
-ffmpeg version N-126574-g912208af28-20260915 Copyright (c) 2000-2026 the FFmpeg developers
-built with gcc 16.2.0 (crosstool-NG 1.29.0.7_b1a94f6)
-configuration: --prefix=/ffbuild/prefix --pkg-config-flags=--static --pkg-config=pkg-config --cross-prefix=x86_64-w64-mingw32- --arch=x86_64 --target-os=mingw32 --enable-gpl --enable-version3 --disable-debug --disable-w32threads --enable-pthreads --enable-iconv --enable-zlib --enable-libxml2 --enable-libvmaf --enable-fontconfig --enable-libharfbuzz --enable-libfreetype --enable-libfribidi --enable-vulkan --enable-libdav1d --enable-libvorbis --enable-librav1e --enable-librsvg --disable-libxcb --disable-xlib --disable-libpulse --enable-gmp --enable-lzma --enable-liblcevc-dec --enable-opencl --enable-amf --enable-libaom --enable-avisynth --enable-chromaprint --enable-libdavs2 --enable-libdvdread --enable-libdvdnav --disable-libfdk-aac --enable-ffnvcodec --enable-cuda-llvm --enable-frei0r --enable-libgme --enable-libkvazaar --enable-libaribb24 --enable-libaribcaption --enable-libass --enable-libbluray --enable-libjxl --enable-libmp3lame --enable-libopus --enable-libplacebo --enable-librist --enable-libssh --enable-libtheora --enable-libvpx --enable-libwebp --enable-libzmq --enable-lv2 --enable-libvpl --enable-openal --enable-liboapv --enable-libopencore-amrnb --enable-libopencore-amrwb --enable-libopenh264 --enable-libopenjpeg --enable-libopenmpt --enable-librubberband --enable-schannel --enable-sdl2 --enable-libsnappy --enable-libsoxr --enable-libsrt --enable-libsvtav1 --enable-libtwolame --enable-libuavs3d --disable-libdrm --enable-vaapi --enable-libvidstab --enable-libvvenc --disable-whisper --enable-libx264 --enable-libx265 --enable-libxavs2 --enable-libxvid --enable-libzimg --enable-libzvbi --extra-cflags=-DLIBTWOLAME_STATIC --extra-cxxflags= --extra-libs=-lgomp --extra-ldflags=-pthread --extra-ldexeflags= --cc=x86_64-w64-mingw32-gcc --cxx=x86_64-w64-mingw32-g++ --ar=x86_64-w64-mingw32-gcc-ar --ranlib=x86_64-w64-mingw32-gcc-ranlib --nm=x86_64-w64-mingw32-gcc-nm --extra-version=20260915
-libavutil      61.  7.100 / 61.  7.100
-libavcodec     63. 13.100 / 63. 13.100
-libavformat    63.  7.100 / 63.  7.100
-libavdevice    63.  2.100 / 63.  2.100
-libavfilter    12.  4.100 / 12.  4.100
-libswscale     10.  2.100 / 10.  2.100
-libswresample   7.  3.100 /  7.  3.100
+ffmpeg version 8.1.4 Copyright (c) 2000-2026 the FFmpeg developers
+built with 用于 x64 的 Microsoft (R) C/C++ 优化编译器 19.44.35227 版
+configuration: --toolchain=msvc --arch=x86_64 --target-os=win64 --disable-x86asm --disable-debug --disable-doc --disable-network --disable-autodetect --disable-ffplay --disable-everything --disable-hwaccels --enable-small --enable-protocol='file,pipe' --enable-indev=lavfi --enable-demuxer='wav,w64,mp3,flac,mov,aac,ogg,asf,matroska,avi,flv,live_flv,mpegts,mpegps,ac3,eac3,dts,pcm_s16le,srt,webvtt,lrc' --enable-muxer='wav,pcm_s16le,flac,null' --enable-parser='aac,aac_latm,ac3,dca,flac,mpegaudio,opus,vorbis,h264,hevc,mpeg4video,mpegvideo,vp9,av1' --enable-decoder='pcm_*,adpcm_*,aac,aac_latm,alac,mp1,mp1float,mp2,mp2float,mp3,mp3float,mp3adu,mp3adufloat,mp3on4,mp3on4float,flac,vorbis,opus,wmav1,wmav2,wmapro,wmalossless,wmavoice,ac3,ac3_fixed,eac3,dca,truehd,mlp,tta,wavpack,als,ape,atrac3,atrac3p,nellymoser,qdm2,qdmc,amrnb,amrwb,wrapped_avframe' --enable-encoder='pcm_s16le,flac' --enable-filter='sine,anullsrc,anull,aformat,aresample,atrim,asetpts,abuffer,abuffersink,pan,areverse,silenceremove,volume,asplit,amix,concat'
+libavutil      60. 26.104 / 60. 26.104
+libavcodec     62. 28.104 / 62. 28.104
+libavformat    62. 12.104 / 62. 12.104
+libavdevice    62.  3.104 / 62.  3.104
+libavfilter    11. 14.104 / 11. 14.104
+libswscale      9.  5.104 /  9.  5.104
+libswresample   6.  3.104 /  6.  3.104
 
 Exiting with exit code 0

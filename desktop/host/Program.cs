@@ -387,10 +387,11 @@ sealed class Desktop : Form
             switch(msg.GetProperty("cmd").GetString()){
                 case "choose":{
                     string field=msg.GetProperty("field").GetString()!;
-                    if(field is "folder" or "target" or "library" or "mapped"){
-                        using var picker=new FolderBrowserDialog{UseDescriptionForTitle=true,Description="选择目录"};
+                    if(field is "folder" or "target" or "library" or "mapped" or "scriptFolder"){
+                        using var picker=new FolderBrowserDialog{UseDescriptionForTitle=true,Description=field=="scriptFolder"?"选择整部作品的台本文件夹":"选择目录"};
                         if(picker.ShowDialog(this)!=DialogResult.OK)return;
                         if(field=="folder")Scan(new[]{picker.SelectedPath});
+                        else if(field=="scriptFolder")Send(new{cmd="scriptFolder",id=msg.GetProperty("id").GetString(),path=picker.SelectedPath});
                         else Post(new{type="chosen",field,path=picker.SelectedPath});
                     }else{
                         using var picker=new OpenFileDialog{Multiselect=field=="files",Filter=field switch{

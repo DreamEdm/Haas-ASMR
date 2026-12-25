@@ -23,7 +23,8 @@ try{
  $pdf=Get-VerifiedFile 'pypdf-6.11.0-py3-none-any.whl' '769394D5756D5B304C9B6BEF88B54B1816B328E7E6FC9254E625529A15ED4AB8' 'https://pypi.org/pypi/pypdf/6.11.0/json'
  $runtime=Join-Path $PWD 'desktop/runtime'
  foreach($archive in @($py,$pdf)){[IO.Compression.ZipFile]::ExtractToDirectory($archive,$runtime,$true)}
- @('python313.zip','.','../engine')|Set-Content -LiteralPath "$runtime/python313._pth" -Encoding ascii
+ & "$PSScriptRoot/build-pdf.ps1" -Cache $Cache -Offline:$Offline
+ & "$PSScriptRoot/build-fusion.ps1" -Cache $Cache -Offline:$Offline
  $flags=@('ci','--prefix','ui','--no-audit','--no-fund')
  if($Offline){$flags+='--offline'}
  & npm.cmd @flags
@@ -42,7 +43,7 @@ try{
  foreach($p in 'react','react-dom','scheduler','@ui-sdk/core','@ui-sdk/react','tailwindcss','lucide-react'){
   Copy-Item -LiteralPath "ui/node_modules/$p/LICENSE" -Destination ("licenses/desktop/"+$p.Replace('/','-')+'.txt') -Force
  }
- foreach($pkg in 'microsoft.windowsdesktop.app.runtime.win-x64/10.0.13','microsoft.netcore.app.runtime.win-x64/10.0.13','microsoft.web.webview2/1.0.3800.47','microsoft.windowsappsdk/2.7.2'){
+ foreach($pkg in 'microsoft.windowsdesktop.app.runtime.win-x64/10.0.13','microsoft.netcore.app.runtime.win-x64/10.0.13','microsoft.web.webview2/1.0.3800.47','microsoft.windowsappsdk.foundation/2.7.2','microsoft.windowsappsdk.runtime/2.7.2'){
   foreach($item in Get-ChildItem -LiteralPath (Join-Path $nuget $pkg) -File | Where-Object Name -match '^(LICENSE|NOTICE|THIRD-PARTY-NOTICES)(\.txt)?$'){
    Copy-Item -LiteralPath $item.FullName -Destination ('licenses/desktop/'+$pkg.Replace('/','-')+'-'+$item.Name) -Force
   }

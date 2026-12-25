@@ -85,11 +85,11 @@ class TestEngine(unittest.TestCase):
         profile=self.home/'profile'
         main.save(profile/'jobs.json',[dict(status='queued',options={'device':'cuda'})])
         for previous,expected in [('cuda','auto'),('auto','auto'),('cpu','cpu')]:
-            main.save(profile/'settings.json',dict(defaults={**main.DEFAULTS,'device':previous}))
+            main.save(profile/'settings.json',dict(devicePolicy=1,defaults={**main.DEFAULTS,'device':previous}))
             main.init(profile)
             self.assertEqual(main.config['defaults']['device'],expected)
             self.assertEqual(main.queue[0]['options']['device'],'auto')
-        for device in ('vulkan','cuda','cpu','auto'):
+        for device in ('vulkan','cpu','auto'):
             main.config['defaults']['device']=device
             main.save(profile/'settings.json',main.config)
             main.init(profile)
@@ -303,6 +303,145 @@ class TestEngine(unittest.TestCase):
             self.assertTrue(jobs.publish(version,b'new',False)['reused'])
             self.assertEqual(target.read_bytes(),b'old')
             target.with_name('01.zh-CN.vtt').unlink()
+
+    def test_pdf_repair_scan_and_hints(self):
+        from unittest.mock import Mock
+        module=Mock()
+        session=module.RepairSession.return_value
+        pdf=self.src/'台本.pdf'
+        for name in ('台本.pdf','99.pdf','other.pdf','03.pdf','02.wav','03.wav'):
+            (self.src/name).touch()
+        (self.src/'03.txt').write_text('本文',encoding='utf8')
+        self.assertIs(main.config['pdfRepair'],True)
+        raw='Track 1 \ue000\nあ\ue001\nTrack 2\nい\ue002'+'う'*90+'�'
+        def repair(path,pages,factory):
+            self.assertTrue(library.prep.pdf_lock.locked())
+            self.assertEqual(pages,[raw])
+            self.assertIsNone(factory())
+            return pages,{'\ue000':['か'],'\ue001':['き','ぎ'],'\ue002':['く','ぐ']}
+        session.repair.side_effect=repair
+        with patch.dict(sys.modules,pdf_repair=module),patch.object(library.prep,'pdf_pages',return_value=[raw]) as extract:
+            main.handle(dict(cmd='scan',paths=[str(self.src)]))
+            extract.assert_called_once_with(pdf,'pymupdf')
+            module.RepairSession.assert_called_once_with(main.folder/'pdf-fonts')
+            session.prime.assert_not_called()
+            job=main.queue[0]
+            self.assertEqual([t['pick'] for t in job['tracks']],[0,-2,0])
+            a,b,c=[t['scripts'][0] for t in job['tracks']]
+            self.assertEqual((a['title'],a['hint'],a['pdfHints']),('か','あき',{'\ue001':['き','ぎ']}))
+            self.assertEqual(b['pdfHints'],{'\ue002':['く','ぐ']})
+            self.assertIn('人工检查',b['hint'])
+            self.assertNotIn('pdfHints',c)
+            snap=main.folder/'cache'/job['id']/'scripts'/(a['pdfText']+'.pdf.txt')
+            self.assertEqual(snap.read_text('utf8'),raw)
+            main.handle(dict(cmd='script',path=str(pdf),id=job['id'],track=0))
+            self.assertEqual(module.RepairSession.call_count,2)
+            module.RepairSession.assert_called_with(main.folder/'pdf-fonts')
+            second=self.src/'02.pdf'
+            second.touch()
+            library.discover([self.src],main.DEFAULTS,main.pdf_reader())
+            session.prime.assert_called_once_with([pdf,second])
+
+    def test_pdf_repair_page_checks(self):
+        from unittest.mock import Mock
+        module=Mock()
+        pages=['','(cid:123)かな','かな\0','English','１２','- 3 -','本文�','\ue000','正常']
+        module.RepairSession.return_value.repair.return_value=(pages,{'\ue000':['か']})
+        reader=library.prep.PdfReader(model='ndl')
+        with patch.dict(sys.modules,pdf_repair=module),patch.object(library.prep,'pdf_pages',return_value=pages), \
+                patch.object(reader,'recognize') as recognize:
+            reader.read(self.src/'01.pdf')
+            self.assertEqual(recognize.call_args.args[2],[1,2,3,4,5,6])
+
+    def test_pdf_repair_disabled(self):
+        main.handle(dict(cmd='settings',**dict(main.public(),pdfRepair=False)))
+        main.init(main.folder)
+        self.assertIs(main.config['pdfRepair'],False)
+        with patch.dict(sys.modules,pdf_repair=None),patch.object(library.prep,'pdf_pages',return_value=['本文�']):
+            with self.assertRaisesRegex(ValueError,'OCR'):
+                main.pdf_reader().read(self.src/'01.pdf')
+
+    def test_pdf_repair_lazy_ocr(self):
+        from unittest.mock import Mock
+        import pymupdf
+        pdf=self.src/'01.pdf'
+        with pymupdf.open() as doc:
+            doc.new_page()
+            doc.new_page()
+            doc.save(pdf)
+        module,ocr,store=Mock(),Mock(),Mock()
+        store.operation=threading.Lock()
+        reader=library.prep.PdfReader(model='ndl',store=store)
+        def repair(path,pages,factory):
+            self.assertEqual(pages,[])
+            self.assertIs(factory(),ocr.Reader.return_value)
+            self.assertTrue(store.operation.locked())
+            return ['あ\ue001',''],{'\ue001':['か']}
+        session=module.RepairSession.return_value
+        session.repair.side_effect=repair
+        ocr.Reader.return_value.page.return_value='い'
+        with patch.dict(sys.modules,pdf_repair=module,script_ocr=ocr),patch.object(library.prep,'pdf_pages',return_value=[]):
+            self.assertEqual(reader.read(pdf),'あ\ue001\nい')
+            self.assertFalse(store.operation.locked())
+            ocr.Reader.return_value.page.assert_called_once()
+            session.repair.side_effect=None
+            session.repair.return_value=(['正常','本文'],{})
+            self.assertEqual(reader.read(pdf),'正常\n本文')
+            self.assertEqual(reader.hints,{})
+            ocr.Reader.assert_called_once_with(store.root,'ndl')
+
+    def test_pdf_reader_selection_and_queued_snapshot(self):
+        pdf=self.src/'台本.pdf'
+        pdf.touch()
+        for n in (1,2):
+            (self.src/f'{n:02}.wav').touch()
+        self.assertEqual((main.config['pdfEngine'],main.config['ocrModel']),('pymupdf','off'))
+        settings=dict(main.public(),pdfEngine='pdfplumber')
+        main.handle(dict(cmd='settings',**settings))
+        main.init(main.folder)
+        with patch.object(library.prep,'pdf_pages',return_value=['Track 1\nおはよう。\nTrack 2\nまた明日。']) as extract:
+            main.handle(dict(cmd='scan',paths=[str(self.src)]))
+            extract.assert_called_once_with(pdf,'pdfplumber')
+        job=main.queue[0]
+        cache=main.folder/'cache'/job['id']
+        self.assertEqual(len(list((cache/'scripts').glob('*.pdf.txt'))),1)
+        main.handle(dict(cmd='settings',**dict(settings,pdfEngine='pymupdf')))
+        with patch.object(library.prep,'pdf_pages',return_value=['おかえり。']) as extract:
+            main.handle(dict(cmd='script',path=str(pdf),id=job['id'],track=0))
+            extract.assert_called_once_with(pdf,'pymupdf')
+        main.init(main.folder)
+        with patch.object(library.prep,'pdf_pages',side_effect=AssertionError):
+            result=[jobs.script_for(t,cache).read_text('utf8') for t in main.queue[0]['tracks']]
+        self.assertEqual(result,['おかえり。','また明日。'])
+        with self.assertRaises(ValueError):
+            main.handle(dict(cmd='settings',**dict(settings,ocrModel='ndl')))
+        with self.assertRaises(ValueError):
+            main.handle(dict(cmd='settings',**dict(settings,pdfEngine='unknown')))
+
+    def test_ocr_download_integrity_and_shared_detector(self):
+        import hashlib
+        import ocr_models
+        def asset(name):
+            return ocr_models.Asset('https://example.invalid/'+name,3,hashlib.sha256(b'abc').hexdigest())
+        shared=asset('detect')
+        models={'ndl':(shared,asset('ndl')), 'manga':(shared,asset('manga'))}
+        with patch.object(ocr_models,'DETECTOR',shared), patch.dict(ocr_models.MODELS,models), \
+             patch('urllib.request.urlopen',side_effect=[BytesIO(data) for data in (b'abc',b'bad',b'abc',b'abc')]) as fetch:
+            with self.assertRaisesRegex(ValueError,'校验'):
+                main.handle(dict(cmd='ocrDownload',model='ndl'))
+            self.assertFalse(main.ocr_store.ready('ndl'))
+            self.assertFalse(list(main.ocr_store.root.glob('*.part')))
+            main.handle(dict(cmd='ocrDownload',model='ndl'))
+            main.handle(dict(cmd='ocrDownload',model='manga'))
+            self.assertEqual(fetch.call_count,4)
+            main.handle(dict(cmd='settings',**dict(main.public(),ocrModel='ndl')))
+            with self.assertRaises(ValueError):
+                main.handle(dict(cmd='ocrRemove',model='ndl'))
+            main.handle(dict(cmd='ocrRemove',model='manga'))
+            self.assertTrue(main.ocr_store.ready('ndl'))
+            main.handle(dict(cmd='settings',**dict(main.public(),ocrModel='off')))
+            main.handle(dict(cmd='ocrRemove',model='ndl'))
+            self.assertFalse(list(main.ocr_store.root.iterdir()))
 
     def test_shared_script_read_once_per_scan(self):
         for n in range(1,11):

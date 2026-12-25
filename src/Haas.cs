@@ -10,7 +10,7 @@ using System.Globalization;
 using System.Web.Script.Serialization;
 using System.Security.Cryptography;
 class Haas {
- static string root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..")),device="cuda",track="",temp;
+ static string root=Path.GetFullPath(Path.Combine(AppDomain.CurrentDomain.BaseDirectory,"..")),device="vulkan",track="",temp;
  static bool central,debug,drop,automatic=true,check,verified;
  [System.Runtime.InteropServices.DllImport("kernel32.dll")]
  static extern uint SetErrorMode(uint mode);
@@ -19,7 +19,7 @@ class Haas {
  if(p==null)return;
  try{p.StandardInput.Close();if(!p.WaitForExit(2000))Kill(p);p.WaitForExit();}catch{Kill(p);}finally{p.Dispose();}
  }
- static readonly string[] Backends={"cuda","vulkan","cpu"};
+ static readonly string[] Backends={"vulkan","cpu"};
  static void EnvironmentCheck(){
  Say("Windows x64 / CLR "+Environment.Version+" / "+root);
  var release=Microsoft.Win32.Registry.GetValue(@"HKEY_LOCAL_MACHINE\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full","Release",0);
@@ -48,17 +48,15 @@ class Haas {
  }
  static List<Anchor> Transcribe(FileStream fs,long off,string f){
  VerifyModel();
- while(true){
+ try{Load();return Infer(fs,off,f);}
+ catch(Exception e)when(automatic && device=="vulkan" && !cancel){
+   StopWorker();
    if(cancel)throw new OperationCanceledException();
-   try{Load();return Infer(fs,off,f);}
-   catch(Exception e)when(automatic && device!="cpu" && !cancel){
-     StopWorker();
-     if(cancel)throw new OperationCanceledException();
-     string next=Backends[Array.IndexOf(Backends,device)+1];
-     Say(device+" 不可用："+e.Message.TrimEnd('。')+"。改用 "+next+" 从头重试。");
-     fs.Position=0;
-     device=next;
-   }
+   Say("Vulkan 不可用："+e.Message.TrimEnd('。')+"。改用 CPU 从头重试。");
+   fs.Position=0;
+   device="cpu";
+   Load();
+   return Infer(fs,off,f);
  }
  }
  static int ok,skip,bad,conf;
@@ -86,8 +84,13 @@ class Haas {
  static Process Start(string exe,string args,bool pipe=false){
  if(cancel)throw new OperationCanceledException();
  if(privateWork && (exe=="ffprobe"||exe=="ffmpeg"))args="-protocol_whitelist file,pipe "+args;
- foreach(var name in exe=="haas-worker"?new[]{"cublas64_12","cublasLt64_12","cudart64_12","vcomp140","msvcp140","vcruntime140"}:exe=="haas-cpu"?new[]{"vcomp140","msvcp140","vcruntime140"}:new string[0])if(!File.Exists(Path.Combine(root,"bin",name+".dll")))throw new Exception("缺失运行库 bin\\"+name+".dll");
- var p=new Process{StartInfo=new ProcessStartInfo(Path.Combine(root,"bin",exe+".exe"),args){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=pipe,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8}};
+ if(exe=="haas-cpu" || exe=="haas-vulkan"){
+   var libraries=exe=="haas-cpu"?new[]{"vcomp140","msvcp140","vcruntime140"}:new[]{"vcomp140"};
+   foreach(var name in libraries)
+     if(!File.Exists(Path.Combine(root,"bin",name+".dll")))throw new Exception("缺失运行库 bin\\"+name+".dll");
+ }
+ string program=exe=="fusion"?Path.Combine(root,"desktop","runtime","python.exe"):Path.Combine(root,"bin",exe+".exe");
+ var p=new Process{StartInfo=new ProcessStartInfo(program,args){WorkingDirectory=root,UseShellExecute=false,CreateNoWindow=true,RedirectStandardInput=pipe,RedirectStandardOutput=true,RedirectStandardError=true,StandardOutputEncoding=Encoding.UTF8,StandardErrorEncoding=Encoding.UTF8}};
  p.ErrorDataReceived+=(s,e)=>{if(e.Data!=null)Say(exe+" "+e.Data);};p.Start();p.BeginErrorReadLine();return p;
  }
  static string Run(string exe,string args){
@@ -154,7 +157,7 @@ class Haas {
  if(worker!=null&&!worker.HasExited)return;
  var sw=Stopwatch.StartNew();
  VerifyModel();
- string exe=device=="cuda"?"haas-worker":"haas-"+device;
+ string exe="haas-"+device;
  Say("启动后端 "+device);
  worker=Start(exe,device,true);
  var loading=worker.StandardOutput.ReadLineAsync();
@@ -403,7 +406,7 @@ class Haas {
         File.WriteAllText(job,json.Serialize(new{script,wav,offset=off/16,rows=raw,result,audit,
             mode=collecting?"bank":cfg.postprocess,events=collecting?events:null,bank=bankDir,key=StateKey(f)}),utf);
         Say("台本 "+script);
-        string report=Run(@"HaasFusion\HaasFusion",Q(job));
+        string report=Run("fusion","-B -X utf8 -m fusion "+Q(job));
         Say("后处理 "+report.Trim());
         if(collecting)return new List<Cue>();
         var fused=json.Deserialize<List<Cue>>(File.ReadAllText(result,utf));
@@ -528,9 +531,9 @@ class Haas {
  case "--build-bank":collecting=true;bankDir=Path.GetFullPath(args[++i]);break;
  case "--bank":bankDir=Path.GetFullPath(args[++i]);break;
  case "--check":check=true;break;
- case "--auto":automatic=true;device="cuda";break;
+ case "--auto":automatic=true;device="vulkan";break;
  case "--cpu":automatic=false;device="cpu";break;
- case "--cuda":automatic=false;device="cuda";break;
+ case "--cuda":automatic=true;device="vulkan";break; // Legacy GPU launcher
  case "--vulkan":automatic=false;device="vulkan";break;
  case "--drop":drop=true;break;
  case "--central":central=true;break;
@@ -549,7 +552,7 @@ class Haas {
  foreach(var key in new[]{Q(self),self})if(body.StartsWith(key,StringComparison.OrdinalIgnoreCase)){paths.AddRange(Split(body.Substring(key.Length)));break;}
  if(paths.Count==0){Console.WriteLine("请拖入文件或目录，或粘贴路径后回车（长列表可用 EXE --list）");var input=Console.ReadLine()??"";if(File.Exists(input)||Directory.Exists(input))paths.Add(input);else paths.AddRange(Split(input));}
  }
- if(paths.Count==0)throw new Exception("用法 Haas.exe [--auto|--cpu|--cuda|--vulkan] [--formats srt,vtt,lrc,txt] [--central] [--haas] [--track N] [--postprocess off|script|full] [--script 台本或目录] [--build-bank 目录|--bank 目录] 文件或目录，或 --list 清单");
+ if(paths.Count==0)throw new Exception("用法 Haas.exe [--auto|--cpu|--vulkan] [--formats srt,vtt,lrc,txt] [--central] [--haas] [--track N] [--postprocess off|script|full] [--script 台本或目录] [--build-bank 目录|--bank 目录] 文件或目录，或 --list 清单");
  if(!new[]{"off","script","full"}.Contains(cfg.postprocess))throw new Exception("请使用 --postprocess off|script|full");
  if(scriptArg!=""&&!File.Exists(scriptArg)&&!Directory.Exists(scriptArg))throw new Exception("指定台本不存在 "+scriptArg);
  if(scriptArg!=""&&cfg.postprocess=="off")throw new Exception("--script 和 off 不能同时使用");

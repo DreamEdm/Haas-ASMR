@@ -14,7 +14,7 @@ $actual=foreach($line in Get-Content tests\hour.lrc){
  if($line -match '^\[(\d+):(\d+).(\d+)\](.*)$'){
  [pscustomobject]@{t=[int]$Matches[1]*60000+[int]$Matches[2]*1000+[int]$Matches[3]*10;txt=$Matches[4]}
  }}
-$labels=Get-Content tests\cuda\sample.lrc
+$labels=Get-Content tests\vulkan\sample.lrc
 $errorList=foreach($j in 0..50){foreach($i in 0..9){
  $refMs=72000*$j+1000*[double]$ref[$i].Split(' ')[0]
  $best=$actual | Where-Object {[Math]::Abs($_.t-$refMs) -lt 1800} | Sort-Object {[Math]::Abs($_.t-$refMs)} | Select-Object -First 1

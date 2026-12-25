@@ -21,12 +21,8 @@ if((git -C upstream/Haas-ASR rev-parse HEAD) -ne 'e8764a8b01a3db66b1260eb43b424c
 $b=$BuildDir
 New-Item -ItemType Directory $b -Force|Out-Null
 Copy-Item upstream\Haas-ASR\ondevice\gguf $b -Recurse -Force
-.\scripts\release.ps1
-$ggml="$b\build\_deps\ggml-src"
-$b="$b\cpu"
-New-Item -ItemType Directory $b -Force|Out-Null
-Copy-Item upstream\Haas-ASR\ondevice\gguf $b -Recurse -Force
 .\scripts\cpu.ps1
+$ggml="$b\build\_deps\ggml-src"
 $b=Join-Path $BuildDir 'vulkan'
 New-Item -ItemType Directory $b -Force|Out-Null
 Copy-Item upstream\Haas-ASR\ondevice\gguf $b -Recurse -Force

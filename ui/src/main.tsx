@@ -84,17 +84,33 @@ function Studio({j,i,select}:{j:Job,i:number,select:(i:number)=>void}){
   })
  }}
  const detail=<Detail j={j} t={track} i={i} selection={selection}/>
- const hasScript=j.tracks.some(t=>t.pick>=0)
+ const matched=j.tracks.filter(t=>t.pick>=0).length
+ const hasScript=matched>0
+ const split=useRef<HTMLDivElement>(null)
+ function reviewNext(){
+  let next=j.tracks.findIndex((t,k)=>k>i&&t.pick===-2)
+  if(next<0)next=j.tracks.findIndex(t=>t.pick===-2)
+  if(next<0)return
+  select(next)
+  const row=split.current?.querySelectorAll<HTMLButtonElement>('button.tr')[next]
+  row?.focus({preventScroll:true})
+  row?.scrollIntoView({block:'center'})
+  split.current?.querySelector('.detail')?.scrollTo(0,0)
+ }
  return <div className="studio">
   <div className="spread title"><div className="grow truncate"><h1 title={j.home}>{j.title}</h1>
    <small>{j.tracks.length} 条音轨　·　{paths.length} 个文件　·　{j.status==='failed'?status.failed:j.phase}</small></div>
    <ImportActions/>
   </div>
-  <div className="split">
+  <div className="split" ref={split}>
    <div className="sheet">
     <div className="spread trackSummary">
-    <strong>全部音轨</strong>
-    {pending?<button className="rowline" onClick={()=>select(j.tracks.findIndex(t=>t.pick===-2))}><CircleAlert size={15}/>{pending} 条待确认</button>:<small>{j.status==='draft'?'共 '+j.tracks.length+' 条':j.ready+' / '+j.tracks.length+' 日语已就绪'}</small>}
+    <div className="rowline">
+     <strong>全部音轨</strong>
+     <small aria-live="polite">台本已匹配 {matched}/{j.tracks.length}</small>
+     {pending>0&&<button type="button" className="rowline" title="查看下一条待确认音轨" onClick={reviewNext}><CircleAlert size={15}/>{pending} 条待确认</button>}
+    </div>
+    {!locked?<GlassButton size="sm" icon={<FolderOpen/>} onClick={()=>send('choose',{field:'scriptFolder',id:j.id})}>打开字幕文件夹</GlassButton>:<small>{j.ready} / {j.tracks.length} 日语已就绪</small>}
     </div>
     <div className="trackRow">{selection&&<Mark selection={selection} paths={paths} label="全选音轨"/>}
      <div className="tr head"><span>#</span><span>名称</span><span>版本</span><span>台本</span><span>状态</span></div></div>
@@ -113,10 +129,10 @@ function Studio({j,i,select}:{j:Job,i:number,select:(i:number)=>void}){
    <div className="flex flex-col gap-2"><span className="text-sm font-medium">处理方式</span>
     <GlassTabs aria-label="处理方式" size="lg" value={o.mode} onValueChange={v=>edit({mode:v})} options={options(modes)}/>
    </div>
-   {o.mode!=='translate'&&<Select label="设备" val={o.device} set={device=>edit({device})} values={{auto:'自动（推荐）',cuda:'CUDA',vulkan:'Vulkan',cpu:'CPU'}}/>}
+   {o.mode!=='translate'&&<Select className="deviceSelect" label="设备" val={o.device} set={device=>edit({device})} values={{auto:'自动（推荐）',vulkan:'Vulkan',cpu:'CPU'}}/>}
    {hasScript&&<Select label="模式" val={o.style} set={style=>edit({style})} values={{restore:'还原',polish:'润色'}}/>}
    <Select label="格式" val={o.format} set={format=>edit({format})} values={{vtt:'VTT',lrc:'LRC',ass:'ASS'}}/>
-   <Select label="保存" val={o.save} set={save=>edit({save})} values={{beside:'原音旁',mapped:'映射目录',custom:'自定义'}}/>
+   <Select className="saveSelect" label="保存" val={o.save} set={save=>edit({save})} values={{beside:'原音旁',mapped:'映射目录',custom:'自定义'}}/>
   </div>}
   <footer className="spread">
    {selection&&checked.size>0?<>
@@ -140,8 +156,8 @@ function Studio({j,i,select}:{j:Job,i:number,select:(i:number)=>void}){
   </footer>
  </div>
 }
-function Select({label,val,set,values}:{label:string,val:string,set:(v:string)=>void,values:Record<string,string>}){
- return <GlassSelect className="w-[118px]" label={label} value={val} options={options(values)} onValueChange={v=>{if(v)set(v)}}/>
+function Select({label,val,set,values,className=''}:{label:string,val:string,set:(v:string)=>void,values:Record<string,string>,className?:string}){
+ return <GlassSelect className={className} label={label} value={val} options={options(values)} onValueChange={v=>{if(v)set(v)}}/>
 }
 function Queue({jobs,open}:{jobs:Job[],open:(j:Job)=>void}){
  return <div className="page">

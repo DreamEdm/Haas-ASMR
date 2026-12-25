@@ -3,6 +3,7 @@ from pathlib import Path
 from rapidfuzz.distance import Levenshtein
 from collections import defaultdict
 import re, unicodedata, json, sys, html
+import hashlib, os
 import numpy as np
 import soundfile as sf
 from scipy import signal
@@ -260,8 +261,101 @@ def place(texts,a,b,features,info):
         out.append(dict(a=int(u),b=int(v),s=text,lock=True))
     return out
 
+def pdf_votes(script,text,lines,rows):
+    path=Path(script)
+    allowed=os.environ.get('HAAS_PDF_SCRIPT')
+    if not allowed or not re.fullmatch(r'[a-f0-9]{64}\.pdfh\.txt',path.name) or path.resolve()!=Path(allowed):
+        return text,None
+    try:
+        raw=path.read_bytes().decode('utf8')
+        data=json.loads(path.with_suffix('.json').read_text('utf8'))
+        key=hashlib.sha256(json.dumps([raw,data],ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+        if path.name!=key+'.pdfh.txt' or not isinstance(data,dict) or data.get('version')!=1:
+            raise ValueError
+        groups=data['groups']
+        if not isinstance(groups,list) or not groups:
+            raise ValueError
+        marked=set()
+        for group in groups:
+            choices,positions=group['choices'],group['positions']
+            if not (isinstance(choices,list) and len(choices)>=2 and isinstance(positions,list) and positions
+                    and all(isinstance(x,str) and re.fullmatch('[ぁ-ゖァ-ヶ]',x) for x in choices)):
+                raise ValueError
+            for p in positions:
+                if type(p)!=int or not 0<=p<len(raw) or raw[p]!=choices[0] or p in marked:
+                    raise ValueError
+                marked.add(p)
+    except (OSError,ValueError,KeyError,TypeError,RecursionError):
+        return text,dict(status='invalid-or-missing')
+
+    # Convert cleaned file offsets to body offsets, excluding metadata and readings.
+    offsets={}
+    cursor=0
+    for start,_,chunks in lines:
+        for kind,part in chunks:
+            if not raw.startswith(part,cursor):
+                return text,dict(status='offset-mismatch')
+            if kind=='body':
+                for j in range(len(part)):
+                    if cursor+j in marked:
+                        offsets[cursor+j]=start+j
+                start+=len(part)
+            cursor+=len(part)
+        cursor+=1
+
+    # Require unique bilateral context in both streams. Never use another
+    # uncertain character as evidence or count repeated phrases twice.
+    uncertain=set(offsets.values())
+    normalized=[]
+    centers={}
+    for i,c in enumerate(text):
+        if i in uncertain:
+            centers[i]=len(normalized)
+            normalized.append('?')
+        else:
+            normalized.extend(norm(c))
+    def windows(stream):
+        for i in range(3,len(stream)-3):
+            context=stream[i-3:i]+stream[i+1:i+4]
+            if '?' not in context and len(set(context))>=3:
+                yield i,context
+    contexts={}
+    from collections import Counter
+    counts=Counter()
+    for i,ctx in windows(''.join(normalized)):
+        counts[ctx]+=1
+        if normalized[i]=='?':
+            contexts[i]=ctx
+    heard=''.join(norm(row['s']) for row in rows)
+    wanted=set(contexts.values())
+    matches={}
+    for i,ctx in windows(heard):
+        if ctx in wanted:
+            matches[ctx]=heard[i] if ctx not in matches else None
+    chars=list(text)
+    decisions=[]
+    for group in groups:
+        options=group['choices']
+        kana=list(map(norm,options))
+        votes=[0]*len(options)
+        targets=[offsets[p] for p in group['positions'] if p in offsets]
+        for i in targets:
+            ctx=contexts.get(centers[i])
+            observed=matches.get(ctx)
+            if counts[ctx]==1 and kana.count(observed)==1:
+                votes[kana.index(observed)]+=1
+        best=max(votes)
+        confident=best>=2 and best*4>=sum(votes)*3 and len(set(kana))==len(kana)
+        selected=votes.index(best) if confident else 0
+        for i in targets:
+            chars[i]=options[selected]
+        decisions.append(dict(votes=votes,selected=selected,positions=targets,
+                              reason='consensus' if confident else 'fallback'))
+    return ''.join(chars),dict(status='validated',groups=decisions)
+
 def fuse(wav,script,rows,offset=0):
     s,audit=body(script,rows)
+    s,decision=pdf_votes(script,s,audit,rows)
     starts,ends,gaps,ratio,at=align(s,rows,audit)
     details=[];items=[]
     limit=round(1000*len(wav)/wav.samplerate)+offset
@@ -283,7 +377,10 @@ def fuse(wav,script,rows,offset=0):
             items.append(dict(a=rows[i]['a'],b=rows[i]['b'],s=s[starts[i]:ends[i]],lock=False))
     if ''.join(x['s'] for x in items)!=s:raise ValueError('script round trip failed')
     check(items,limit)
-    return items,dict(coverage=ratio,anchors=len(starts),raw=len(rows),chars=len(s),gaps=details,lines=audit)
+    info=dict(coverage=ratio,anchors=len(starts),raw=len(rows),chars=len(s),gaps=details,lines=audit)
+    if decision:
+        info['pdfHints']=decision
+    return items,info
 
 def check(items,limit):
     last=0
@@ -302,10 +399,20 @@ def run(job):
             from optional_fill import augment
             items=augment(wav,job,items,info)
             check(items,round(1000*len(wav)/wav.samplerate)+job.get('offset',0))
-    if job.get('audit'):Path(job['audit']).write_text(json.dumps(info,ensure_ascii=False),encoding='utf8')
+    if job.get('audit'):
+        if 'pdfHints' in info:
+            info['lines']=[[a,b] for a,b,_ in info['lines']]
+        Path(job['audit']).write_text(json.dumps(info,ensure_ascii=False),encoding='utf8')
     Path(job['result']).write_text(json.dumps(items,ensure_ascii=False),encoding='utf8')
-    print('anchors=%d/%d script=%d gaps=%d ranked=%d fallback=%d extra=%d'%(
+    report='anchors=%d/%d script=%d gaps=%d ranked=%d fallback=%d extra=%d'%(
         info['anchors'],len(rows),info['chars'],len(info['gaps']),
-        sum(bool(x['selected']) for x in info['gaps']),sum(bool(x.get('fallback')) for x in info['gaps']),info.get('extra',0)))
+        sum(bool(x['selected']) for x in info['gaps']),sum(bool(x.get('fallback')) for x in info['gaps']),info.get('extra',0))
+    if 'pdfHints' in info:
+        decision=info['pdfHints']
+        groups=decision.get('groups',[])
+        report+=' pdf=%s changed=%d fallbackGroups=%d'%(
+            decision['status'],sum(len(g['positions']) for g in groups if g['selected']),
+            sum(g['reason']=='fallback' for g in groups))
+    print(report)
 if __name__=='__main__':
     run(json.loads(Path(sys.argv[1]).read_text('utf-8-sig')))

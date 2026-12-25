@@ -1,4 +1,4 @@
-param([string]$dev="cuda")
+param([string]$dev="vulkan")
 $ErrorActionPreference="Stop"
 Set-Location "$PSScriptRoot\.."
 function Read-TimeMs([string]$t) {

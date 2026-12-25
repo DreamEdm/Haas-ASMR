@@ -1,12 +1,22 @@
-param([string]$Python="python")
-$ErrorActionPreference="Stop"
-Push-Location -LiteralPath "$PSScriptRoot\.."
-try {
- $build=Join-Path $env:TEMP ("haas-fusion-"+[guid]::NewGuid().ToString('N'))
- New-Item -ItemType Directory -Path $build | Out-Null
- & $Python -m PyInstaller --clean --noconfirm --onedir --name HaasFusion --distpath $build --specpath $build --workpath "$build\work" --collect-all rapidfuzz --collect-all _soundfile_data --exclude-module tkinter --exclude-module matplotlib (Resolve-Path src\fusion\fusion.py).Path
- if($LASTEXITCODE){throw "build failed"}
- if(Test-Path bin\HaasFusion){throw "Move the previous bin\HaasFusion to backup first. Build saved at $build"}
- Copy-Item -LiteralPath "$build\HaasFusion" -Destination bin -Recurse
- "Build directory $build"
-}finally{Pop-Location}
+#requires -Version 7.2
+param([string]$Cache=(Join-Path ([IO.Path]::GetTempPath()) 'haas-build-cache'),[switch]$Offline)
+$ErrorActionPreference='Stop'
+$runtime=Join-Path $PSScriptRoot '../desktop/runtime'
+$deps=Join-Path $runtime 'fusion_deps'
+[void][IO.Directory]::CreateDirectory($Cache)
+foreach($line in Get-Content -LiteralPath "$PSScriptRoot/fusion-wheels.txt"){
+    $hash,$file=$line.Split(' ')
+    $path=Join-Path $Cache $file
+    if(!(Test-Path -LiteralPath $path)){
+        if($Offline){throw "Cache missing $file"}
+        $name,$version=$file.Split('-')[0,1]
+        $info=Invoke-RestMethod "https://pypi.org/pypi/$name/$version/json"
+        $url=($info.urls | Where-Object filename -eq $file).url
+        if(([uri]$url).Host -ne 'files.pythonhosted.org'){throw "Unexpected host for $file"}
+        Invoke-WebRequest -Uri $url -OutFile $path
+    }
+    if((Get-FileHash -LiteralPath $path).Hash -ne $hash){throw "SHA256 mismatch $file"}
+    [IO.Compression.ZipFile]::ExtractToDirectory([IO.Path]::GetFullPath($path,$PWD.Path),$deps,$true)
+}
+& "$runtime/python.exe" -B -X utf8 -c "import fusion, optional_fill"
+if($LASTEXITCODE){throw 'Fusion runtime check failed'}

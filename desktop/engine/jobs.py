@@ -5,6 +5,7 @@ import re
 import subprocess
 import time
 import uuid
+import unicodedata
 
 import library
 import prepare_script
@@ -23,14 +24,20 @@ def run_haas(work,device,args,report):
     # Keep transient decoder files within the managed task, including after interruption.
     audio=next(p for p in work.parents if p.name in ('bank','ja')).parent/'audio'
     audio.mkdir(parents=True,exist_ok=True)
-    with subprocess.Popen(cmd,cwd=ROOT,env={**os.environ,'TEMP':str(audio),'TMP':str(audio)},stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
+    env={**os.environ,'TEMP':str(audio),'TMP':str(audio)}
+    env.pop('HAAS_PDF_SCRIPT',None)
+    if '--script' in args:
+        script=Path(args[args.index('--script')+1])
+        if script.name.endswith('.pdfh.txt'):
+            env['HAAS_PDF_SCRIPT']=str(script.resolve())
+    with subprocess.Popen(cmd,cwd=ROOT,env=env,stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,
             stderr=subprocess.STDOUT,encoding='utf-8',errors='replace',creationflags=subprocess.CREATE_NO_WINDOW) as p:
         detail=[]
         stage='转录中'
-        labels={'cuda':'CUDA','vulkan':'Vulkan','cpu':'CPU'}
+        labels={'vulkan':'Vulkan','cpu':'CPU'}
         for row in p.stdout:
             detail.append(row.strip())
-            backend=re.match(r'启动后端 (cuda|vulkan|cpu)$',row.strip())
+            backend=re.match(r'启动后端 (vulkan|cpu)$',row.strip())
             if backend:
                 label=labels[backend[1]]
                 stage='转录中 · '+label
@@ -47,6 +54,24 @@ def run_haas(work,device,args,report):
             raise ValueError(' · '.join(detail[-4:])[:530] or 'Haas 转录失败')
         return next((x[4:] for x in detail if x.startswith('后处理 ') and 'anchor' in x),'')
 
+def pdf_defaults(text,hints):
+    if not isinstance(hints,dict) or not hints:
+        return text,[]
+    chars=list(text)
+    groups={}
+    for i,c in enumerate(text):
+        if c not in hints or unicodedata.category(c)!='Co':
+            continue
+        choices=hints[c]
+        if not isinstance(choices,list) or not choices or not all(
+                isinstance(x,str) and re.fullmatch('[ぁ-ゖァ-ヶ]',x) for x in choices):
+            chars[i]='�'
+            continue
+        chars[i]=choices[0]
+        if len(choices)>1:
+            groups.setdefault(c,dict(choices=choices,positions=[]))['positions'].append(i)
+    return ''.join(chars),list(groups.values())
+
 def script_for(track,cache):
     idx=track['pick']
     if idx==-1:
@@ -55,7 +80,18 @@ def script_for(track,cache):
         raise ValueError('请确认台本')
     item=track['scripts'][idx]
     src=Path(item['path'])
-    text=library.script_text(src).splitlines()[item['start']:item['end']]
+    key=item.get('pdfText')
+    if key:
+        if not re.fullmatch('[0-9a-f]{64}',key):
+            raise ValueError('台本缓存标识无效，请重新选择 PDF')
+        snapshot=cache/'scripts'/(key+'.pdf.txt')
+        body=snapshot.read_bytes().decode('utf8') if snapshot.is_file() else ''
+        if digest(body)!=key:
+            raise ValueError('台本缓存缺失或已变化，请重新选择 PDF')
+    else:
+        body=library.script_text(src)
+    text=body.splitlines()[item['start']:item['end']]
+    hints=item.get('pdfHints') if key else None
     prefix=re.compile(r'^[A-CＡ-Ｃ]\s*[:：]\s*')
     output=[]
     audit=[]
@@ -63,11 +99,22 @@ def script_for(track,cache):
         cleaned,why=prepare_script.transform(line,prefix)
         output.append(cleaned)
         if cleaned!=line or why or prepare_script.REVIEW.search(cleaned):
-            audit.append(dict(line=n,before=line,after=cleaned,changes=why))
+            # Hinted lines still contain temporary glyphs until offsets are final.
+            entry=dict(line=n,changes=why)
+            if not hints:
+                entry.update(before=line,after=cleaned)
+            audit.append(entry)
     result='\n'.join(line for line in output if line.strip())
     if not result.strip():
         raise ValueError('台本清洗后为空，请检查分轨对应关系')
+    groups=[]
+    if hints:
+        result,groups=pdf_defaults(result,hints)
     dest=cache/'scripts'/(digest(result)+'.txt')
+    if groups:
+        data=dict(version=1,groups=groups)
+        dest=cache/'scripts'/(digest([result,data])+'.pdfh.txt')
+        save(dest.with_suffix('.json'),data)
     if not dest.exists():
         write(dest,result)
     save(dest.with_suffix('.audit.json'),audit)

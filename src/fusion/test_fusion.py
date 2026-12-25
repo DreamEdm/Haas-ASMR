@@ -36,6 +36,33 @@ def test_script():
         try:align(s,[dict(a=0,b=2000,s='完全無関係的文章')],lines)
         except ValueError:pass
         else:raise AssertionError('unrelated script accepted')
+def test_pdf_votes():
+    from unittest.mock import patch
+    with tempfile.TemporaryDirectory() as d:
+        raw='【説明】\n朝の空 か、綺麗です。夜の海か静かです！'
+        data=dict(version=1,groups=[dict(choices=['か','が'],positions=[raw.index('か'),raw.index('海')+1])])
+        key=hashlib.sha256(json.dumps([raw,data],ensure_ascii=False,sort_keys=True).encode()).hexdigest()
+        path=Path(d)/(key+'.pdfh.txt')
+        path.write_bytes(raw.encode())
+        side=path.with_suffix('.json')
+        side.write_text(json.dumps(data),'utf8')
+        text,lines=body(path)
+        def vote(heard):
+            return pdf_votes(path,text,lines,[dict(s=heard)])
+        heard='朝の空ガ綺麗です夜の海が静かです'
+        with patch.dict(os.environ,HAAS_PDF_SCRIPT=''):
+            with patch.object(Path,'read_bytes',side_effect=AssertionError):
+                assert vote(heard)==(text,None)
+        with patch.dict(os.environ,HAAS_PDF_SCRIPT=str(path.resolve())):
+            assert vote(heard)[0]=='朝の空が、綺麗です。夜の海が静かです！'
+            for noisy in (heard[:8],heard.replace('ガ','か'),heard*2,''):
+                assert vote(noisy)[0]==text
+            side.write_text('{}','utf8')
+            assert vote(heard)==(text,dict(status='invalid-or-missing'))
+            side.unlink()
+            assert vote(heard)[0]==text
+
+test_pdf_votes()
 test_top()
 test_script()
 print('PASS top K, order, ties, fewer candidates, silence, metadata, mismatch')

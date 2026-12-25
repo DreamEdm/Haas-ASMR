@@ -7,7 +7,7 @@ Copy-Item config.json $d
 foreach($f in "bin\ffprobe.exe","bin\ffmpeg.exe","models\haas-ja-v1.5-f16.gguf"){New-Item -ItemType HardLink -Path "$d\$f" -Target "$pwd\$f"|Out-Null}
 Copy-Item tests\short.wav "$d\ro\test.wav"
 try{
-& "$d\bin\Haas.exe" --cuda "$d\ro\test.wav"
+& "$d\bin\Haas.exe" --vulkan "$d\ro\test.wav"
 if(!$LASTEXITCODE -or !(Select-String -LiteralPath "$d\logs\latest.log" -Pattern '缺失运行库')){throw 'missing DLL'}
 'PASS missing DLL'
 '{}' | Set-Content "$d\config.json"

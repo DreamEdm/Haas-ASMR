@@ -6,7 +6,7 @@ $stage=Join-Path ([IO.Path]::GetDirectoryName($dest)) ("Haas-stage-"+[guid]::New
 $root=Join-Path $stage 'Haas'
 try{
  & "$PSScriptRoot\package.ps1" -Destination $root -Source:$Source
- [IO.Compression.ZipFile]::CreateFromDirectory($root,$dest,[IO.Compression.CompressionLevel]::Fastest,$true,[Text.Encoding]::UTF8)
+ [IO.Compression.ZipFile]::CreateFromDirectory($root,$dest,[IO.Compression.CompressionLevel]::Optimal,$true,[Text.Encoding]::UTF8)
  Get-FileHash -LiteralPath $dest
 }finally{
  if((Test-Path -LiteralPath $stage) -and ((Split-Path $stage -Leaf) -match '^Haas-stage-[a-f0-9]{32}$')){

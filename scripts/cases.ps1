@@ -1,3 +1,5 @@
+# Video generation and rendering tests require a full FFmpeg build on PATH.
+$FullFFmpeg=(Get-Command ffmpeg.exe -ErrorAction Stop).Source
 $ErrorActionPreference='Stop'
 Set-Location "$PSScriptRoot\.."
 $d="tests\cases-"+[guid]::NewGuid().ToString("N").Substring(0,6)
@@ -9,8 +11,8 @@ $h=(Get-FileHash -LiteralPath "$s.vtt").Hash
 Copy-Item tests\short.wav "$d\joint.wav"
 & bin\ffmpeg.exe -v error -i tests\short.wav "$d\joint.flac"
 & bin\ffmpeg.exe -v error -f lavfi -i anullsrc=r=16000:cl=mono -t 2 "$d\silence.wav"
-& bin\ffmpeg.exe -v error -f lavfi -i color=size=160x90:rate=10:duration=6 -c:v mpeg4 "$d\video.mp4"
-& bin\ffmpeg.exe -v error -i "$d\video.mp4" -itsoffset 1.5 -i tests\short.wav -map 0:v -map 1:a -c:v copy -ac 2 -c:a pcm_s16le "$d\delay.mkv"
+& $FullFFmpeg -v error -f lavfi -i color=size=160x90:rate=10:duration=6 -c:v mpeg4 "$d\video.mp4"
+& $FullFFmpeg -v error -i "$d\video.mp4" -itsoffset 1.5 -i tests\short.wav -map 0:v -map 1:a -c:v copy -ac 2 -c:a pcm_s16le "$d\delay.mkv"
 [IO.File]::WriteAllText("$pwd\$d\bad.mp3","bad")
 Copy-Item tests\short.wav "$d\conflict.wav"
 [IO.File]::WriteAllText("$pwd\$d\conflict.vtt","broken")
