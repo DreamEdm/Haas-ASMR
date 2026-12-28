@@ -1,30 +1,62 @@
-# Haas-ASMR
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/haas-dark.svg">
+    <img src="docs/assets/haas-light.svg" width="388" alt="Haas-ASMR">
+  </picture>
+</p>
 
-Haas-ASMR 可在 Windows 上离线转录日语 ASMR 音频，也可在桌面端接入自选翻译模型，批量导出中文字幕。提供文本或 PDF 台本时，程序会结合音频补回漏识别的台词和短音。
+<p align="center"><strong>为日语 ASMR 和音声作品自动生成字幕。</strong></p>
 
-**[下载 Windows x64 便携版](https://github.com/DreamEdm/Haas-ASMR/releases/latest) · [快速使用](#快速使用与运行配置) · [实测结果](#实验结果) · [使用说明](使用说明.md) · [上游 Haas-ASR](https://github.com/third-intelligence/Haas-ASR)**
+<p align="center">
+  <a href="https://github.com/DreamEdm/Haas-ASMR/releases/latest">下载</a> ·
+  <a href="#快速开始">快速开始</a> ·
+  <a href="使用说明.md">使用指南</a> ·
+  <a href="#效果评估">效果评估</a>
+</p>
 
-## 快速使用与运行配置
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/assets/workbench-dark.png">
+  <img src="docs/assets/workbench.png" alt="Haas-ASMR 工作台演示，左侧为八条音轨的台本匹配和处理状态，右侧为实时日中双语字幕">
+</picture>
 
-从 [Releases](https://github.com/DreamEdm/Haas-ASMR/releases/latest) 下载预编译便携版 **`Haas-ASMR-win-x64.zip`** 并完整解压到可写目录（GitHub 自动生成的 `Source code` 压缩包仅含源码）。
+把一部日语音声作品的文件夹拖进 Haas-ASMR，就能为每条音轨生成带时间轴的日语字幕。用播放器加载字幕，便能一边听一边看对白。想看中文，也可以接入自己选择的翻译服务。
 
-运行环境为 Windows x64、.NET Framework 4.8 和支持 AVX2、FMA 的处理器。桌面端还需要 WebView2 Runtime。便携包自带 Python 和 FFmpeg。
+只有音频就能开始。如果作品还附带台本，也就是写有对白但没有时间标记的文稿，程序可以对照录音，找出每句台词出现的位置。
 
-| 使用场景 | 入口与操作 | 输出结果 |
+- **本地识别**　使用 Haas-ASR 和 Haas-ja-v1.5 模型。模型就绪后，日语转录可在 Windows 上离线运行，无需 API 密钥。
+- **台本对齐**　对照 TXT 或 PDF 台本，尝试补回漏识别的轻声对白和简短回应。支持 PDF 乱码修复，扫描页可选用本地 OCR。
+- **中文字幕**　可以将转录和翻译一次加入队列，也可以直接导入已有的日语 VTT，译文沿用原时间轴。
+- **字幕排版**　默认合并相邻短句，减少字幕闪烁和短暂空屏。即使没有台本也能使用。在[三条音轨的对照测试](#效果评估)中，不足一秒的字幕从 217 条降至 0 条。
+- **批量处理**　按音轨确认台本和处理进度，整部作品加入队列后按轨导出 VTT、LRC 或 ASS。
+- **硬件加速**　自动模式优先使用支持 Vulkan 的 AMD、Intel 或 NVIDIA 显卡。启动或推理失败时切换到 CPU，从当前音轨开头重试。
+
+## 快速开始
+
+1. 从 [Releases](https://github.com/DreamEdm/Haas-ASMR/releases/latest) 下载 **Haas-ASMR-win-x64.zip**，完整解压到可写目录，双击 `Haas-ASMR.exe`。
+2. 拖入音频或作品文件夹。有台本时，检查各轨的匹配结果，必要时在轨道详情中点「指定台本」。遇到「待确认」时，选中对应文稿或「无台本」。
+3. 选择「仅转录」或「转录并翻译」，确认格式和保存位置，点「加入队列」。程序会按顺序自动处理。默认在原音频旁生成 VTT，完成后可在轨道详情中点「打开所在文件夹」。
+
+首次转录会下载约 **1.24 GB** 的日语模型。生成中文字幕前，先在「设置 → 模型连接」填写服务地址、模型名和密钥。已有日语 VTT 时，直接拖入并选择「仅翻译」。
+
+<details>
+<summary>运行环境与批处理入口</summary>
+
+运行环境为 Windows x64、.NET Framework 4.8 和支持 AVX2、FMA 的处理器。桌面端还需要 WebView2 Runtime。便携包自带 Python 和 FFmpeg。双击 `运行环境检测.bat` 可用两秒测试音验证 Vulkan 和 CPU 推理，缺少模型时会触发下载。
+
+桌面端可手动指定 Vulkan 或 CPU。也可以把音频拖到以下批处理文件，直接生成日语字幕。
+
+| 入口 | 设备 | 默认输出 |
 |---|---|---|
-| 仅转录 | 打开 `Haas-ASMR.exe`，拖入音频或作品目录，选择「仅转录」 | 按轨导出日语字幕，可选 VTT、LRC、ASS |
-| 转录并翻译 | 在桌面端配置翻译接口后拖入音频或作品目录，选择「转录并翻译」入队 | 按轨导出中文字幕，可选 VTT、LRC、ASS |
-| 翻译已有字幕 | 将日语 VTT 拖入桌面端，选择「仅翻译」 | 直接复用原时间轴，跳过重新识别 |
-| 固定 CPU 转录 | 将音频拖到 `运行(转录)(CPU).bat` | 默认在原文件旁生成日语 SRT、VTT、LRC |
-| 自动选卡转录 | 将音频拖到 `运行(转录)(GPU).bat` | 在原文件旁生成日语 VTT |
-| 集中输出字幕 | 将音频拖到 `运行(转录)(GPU)(输出到当前文件夹).bat` | 在程序目录 `输出` 文件夹生成日语 VTT |
+| `运行(转录)(CPU).bat` | CPU | 原文件旁的 SRT、VTT、LRC |
+| `运行(转录)(GPU).bat` | 自动 | 原文件旁的 VTT |
+| `运行(转录)(GPU)(输出到当前文件夹).bat` | 自动 | 程序目录下的 `输出` 文件夹，格式为 VTT |
 
-当前源码构建的桌面端默认使用「自动（推荐）」。它和两个 GPU 批处理都优先使用 Vulkan，支持具备相应驱动的 AMD、Intel 和 NVIDIA 显卡。启动或推理出错时，程序切换到 CPU，从当前音轨开头重试。手动指定 Vulkan 或 CPU 时则固定使用该设备。双击 `运行环境检测.bat` 可用两秒测试音分别验证两个后端，缺少模型时会触发下载。
+</details>
 
 <details>
 <summary>模型下载、翻译接口与排版配置</summary>
 
-- **语音模型**　首次转录自动从 Hugging Face 下载约 1.23 GB 的 [Haas-ja-v1.5 F16](https://huggingface.co/third-intelligence/Haas-ja-v1.5-GGUF/resolve/eee41edbda83f73f995d07d05a6e4444dbb32255/haas-ja-v1.5-f16.gguf)，通过 SHA-256 校验后保存在 `models/haas-ja-v1.5-f16.gguf`。网络受限时可手动放置同名文件。模型就绪后日语转录完全离线，无需 API 密钥。
+- **语音模型**　程序从 Hugging Face 下载 [Haas-ja-v1.5 F16](https://huggingface.co/third-intelligence/Haas-ja-v1.5-GGUF/resolve/eee41edbda83f73f995d07d05a6e4444dbb32255/haas-ja-v1.5-f16.gguf)，通过 SHA-256 校验后保存在 `models/haas-ja-v1.5-f16.gguf`。网络受限时可手动放置同名文件。模型就绪后日语转录完全离线，无需 API 密钥。
 - **翻译接口**　BAT 脚本仅执行日语转录，中文翻译由桌面端调用你指定的服务完成。在设置中填写 Base URL、模型名与密钥，支持 **Chat Completions**、**Responses** 或 **Anthropic Messages** 协议，建议先测试连接。
 - **翻译风格**　有台本时可选「还原」或「润色」。「还原」尽量保留原句结构、重复与符号，「润色」结合上下文调整措辞与语气。两种模式都沿用日语字幕的时间轴。
 - **复现排版对照**　在 `config.json` 中设 `"postprocess": "off"`，保持[默认分句参数](config.default.json)，将 `layout` 分别设为 `original` 和 `v14`。用同一个 BAT 入口处理两份放在不同目录的相同音频，分别比较输出的 VTT。程序会跳过已有的有效字幕。
@@ -41,7 +73,7 @@ Haas-ASMR 可在 Windows 上离线转录日语 ASMR 音频，也可在桌面端�
 
 </details>
 
-## 实验结果
+## 效果评估
 
 ### 短字幕与提前显示
 
@@ -115,6 +147,8 @@ FA-ASMR 根据已有文字寻找发声位置。这份字幕的 243 处相邻条�
 桌面端将配置、任务与缓存保存在 `%LOCALAPPDATA%\Haas-ASMR`，API 密钥通过 Windows DPAPI 加密。导出的字幕、任务记录与 BAT 的 `logs` 目录可能包含明文文本或本机路径，对外分享前请先检查。
 
 ## 开发与致谢
+
+README 横标沿用[应用图标](ui/src/Haas-wave.svg)，字标使用 [Manrope](https://github.com/google/fonts/tree/main/ofl/manrope)（SIL OFL 1.1）。
 
 - 识别引擎来自 [Haas-ASR](https://github.com/third-intelligence/Haas-ASR)，使用 [Haas-ja-v1.5-GGUF](https://huggingface.co/third-intelligence/Haas-ja-v1.5-GGUF) 权重，原生事件导出补丁见 [events.diff](patches/events.diff)。
 - 桌面端基于 .NET、WebView2、React 与 [Liquid Glass](https://github.com/bilalgursen/liquid-glass) 开发，构建脚本见 [build-desktop.ps1](scripts/build-desktop.ps1)。
