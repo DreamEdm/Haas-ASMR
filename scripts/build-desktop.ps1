@@ -50,4 +50,6 @@ try{
  }
  & ./desktop/runtime/python.exe -B -X utf8 desktop/tests/test_engine.py
  if($LASTEXITCODE){throw 'Desktop tests failed'}
+ & ./desktop/runtime/python.exe -B -X utf8 desktop/tests/test_long_paths.py
+ if($LASTEXITCODE){throw 'Long path tests failed'}
 }finally{Pop-Location}

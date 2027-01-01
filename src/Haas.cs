@@ -432,15 +432,25 @@ class Haas {
     }
  }
 
+ // NTFS limits each component to 255 UTF-16 code units, independently of path length.
+ static string OutputPath(string stem,string suffix){
+ string name=Path.GetFileName(stem);
+ if(name.Length+suffix.Length<=255)return stem+suffix;
+ string tail="-"+Hash(name)+suffix;
+ int keep=255-tail.Length;
+ if(char.IsHighSurrogate(name[keep-1]))keep--;
+ return Path.Combine(Path.GetDirectoryName(stem),name.Substring(0,keep)+tail);
+ }
  static void ProcessOne(string f,string stem){
- if(new[]{"srt","vtt","lrc","txt"}.Any(ext=>KnownOther(stem+"."+ext,f)))stem+=Path.GetExtension(f)+"-"+Hash(f);
+ if(new[]{"srt","vtt","lrc","txt"}.Any(ext=>KnownOther(OutputPath(stem,"."+ext),f)))stem+=Path.GetExtension(f)+"-"+Hash(f);
  var sw=Stopwatch.StartNew();
  var missing=new Dictionary<string,string>();bool conflict=false;
  string script=FindScript(f);
  if(script==null&&cfg.postprocess=="script")Say("无台本，保留 HAAS 原流程");
  foreach(var fmt in collecting?new string[0]:cfg.formats){
- string path=stem+"."+fmt;
- if(ci.Equals(path,script))path=stem+".haas."+fmt;
+ string path=OutputPath(stem,"."+fmt);
+ if(ci.Equals(path,script))path=OutputPath(stem,".haas."+fmt);
+ if(!path.StartsWith(stem+".",StringComparison.OrdinalIgnoreCase))Say("文件名超限，字幕名已缩短 "+path);
  if(ci.Equals(path,script))throw new Exception("输出与台本同名，请使用 --central");
  if(!File.Exists(path)&&!Directory.Exists(path))missing.Add(fmt,path);
  else if(!KnownOther(path,f)&&Valid(path,fmt)&&Intact(path))Say("保留已有字幕（可能来自 Whisper，补齐时版本可能不同） "+path);
@@ -467,7 +477,7 @@ class Haas {
  if(cues.Count==0||!Regex.IsMatch(string.Concat(cues.Select(c=>c.s)),@"[\p{L}\p{N}]")){skip++;Say("无语音");return;}
  foreach(var p in missing){
  if(cancel)throw new OperationCanceledException();
- string tmp=p.Value+"."+Guid.NewGuid()+".tmp";
+ string tmp=Path.Combine(Path.GetDirectoryName(p.Value),".haas-"+Guid.NewGuid().ToString("N")+".tmp");
  try{
  string content=Render(cues,p.Key);
  using(var output=new StreamWriter(new FileStream(tmp,FileMode.CreateNew,FileAccess.Write),new UTF8Encoding(cfg.srt_bom&&p.Key=="srt")))output.Write(content);
@@ -496,6 +506,7 @@ class Haas {
  Console.OutputEncoding=new UTF8Encoding(false);Console.InputEncoding=new UTF8Encoding(false);
  CultureInfo.CurrentCulture=CultureInfo.InvariantCulture;
  string outputDir=null;
+ bool desktopResult=false;
  if(args.Length>=2 && args[0]=="--output-dir"){
    privateWork=true;
    outputDir=Path.GetFullPath(args[1]);
@@ -527,6 +538,7 @@ class Haas {
  for(int i=0;i<args.Length;i++){
  switch(args[i]){
  case "--script":scriptArg=Path.GetFullPath(args[++i]);break;
+ case "--desktop-result":desktopResult=true;break;
  case "--postprocess":cfg.postprocess=args[++i];break;
  case "--build-bank":collecting=true;bankDir=Path.GetFullPath(args[++i]);break;
  case "--bank":bankDir=Path.GetFullPath(args[++i]);break;
@@ -562,8 +574,9 @@ class Haas {
  Say("Haas-ja-v1.5-f16.gguf verbatim 请求 "+(automatic?"auto":device)+" "+string.Join(",",cfg.formats)+" layout="+cfg.layout);
  temp=Path.Combine(Path.GetTempPath(),"Haas-"+Guid.NewGuid());Directory.CreateDirectory(temp);
  foreach(string f in paths)Add(f);
+ if(desktopResult&&(!privateWork||files.Count!=1))throw new Exception("内部输出仅用于单个音频任务");
  if(File.Exists(scriptArg)&&files.Count!=1)throw new Exception("多文件请指定台本目录");
- var plan=files.ToDictionary(x=>x.Key,x=>Path.Combine(outputDir??(central?Path.Combine(root,"输出",x.Value):Path.GetDirectoryName(x.Key)),Path.GetFileNameWithoutExtension(x.Key)+(outputDir==null?cfg.suffix:"")),ci);
+ var plan=files.ToDictionary(x=>x.Key,x=>Path.Combine(outputDir??(central?Path.Combine(root,"输出",x.Value):Path.GetDirectoryName(x.Key)),desktopResult?"result":Path.GetFileNameWithoutExtension(x.Key)+(outputDir==null?cfg.suffix:"")),ci);
  var coll=new HashSet<string>(plan.Values.GroupBy(x=>x,ci).Where(g=>g.Count()>1).Select(g=>g.Key),ci);
  var siblings=new HashSet<string>(ci);
  if(!central && outputDir==null)foreach(var dir in files.Keys.Select(f=>Path.GetDirectoryName(f)).Distinct(ci)){

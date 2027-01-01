@@ -13,7 +13,8 @@ SOURCE=['.gitignore','config.default.json','ui/index.html','ui/package*.json','u
 SOURCE.extend('scripts/'+s+'.ps1' for s in 'build-desktop build-fusion package zip compile cpu rebuild manifest batcheck analyze-hour cancel cases fault fftest hour layout sample verify'.split())
 PORTABLE=['Haas-ASMR.exe','desktop/site/index.html','desktop/site/assets/*.css','desktop/site/assets/*.js','desktop/runtime/python313._pth','desktop/runtime/python313.zip','desktop/runtime/python.exe','desktop/runtime/*.dll','desktop/runtime/*.pyd','desktop/runtime/LICENSE.txt','desktop/runtime/pypdf/**/*.py','desktop/runtime/pypdf-6.11.0.dist-info/licenses/LICENSE','desktop/runtime/pypdf-6.11.0.dist-info/METADATA']
 
-SOURCE.extend(['scripts/build-pdf.ps1','scripts/pdf-wheels.txt','scripts/fusion-wheels.txt','scripts/build-ffmpeg.sh'])
+SOURCE.extend(['scripts/build-pdf.ps1','scripts/pdf-wheels.txt','scripts/fusion-wheels.txt','scripts/build-ffmpeg.sh',
+               'src/Haas.exe.config','src/Haas.manifest','desktop/tests/test_long_paths.py'])
 
 def sha(p):
     with p.open('rb') as f:
@@ -88,14 +89,14 @@ def package(dest,source):
     copy(ROOT/'config.default.json','config.json')
     for line in (ROOT/'licenses/sha256.txt').read_text('utf-8-sig').splitlines():
         digest,file=line.split('  ',1)
-        if not re.fullmatch(r'bin\\(?:Haas|Haas-DesktopWorker|haas-cpu|haas-vulkan|ffmpeg|ffprobe)\.exe|bin\\(?:concrt140|msvcp140(?:_1|_2|_atomic_wait|_codecvt_ids)?|vccorlib140|vcomp140|vcruntime140(?:_1)?)\.dll',file,re.I):
+        if not re.fullmatch(r'bin\\(?:Haas(?:-DesktopWorker)?\.exe(?:\.config)?|(?:haas-cpu|haas-vulkan|ffmpeg|ffprobe)\.exe|(?:concrt140|msvcp140(?:_1|_2|_atomic_wait|_codecvt_ids)?|vccorlib140|vcomp140|vcruntime140(?:_1)?)\.dll)',file,re.I):
             raise ValueError('Unexpected native file: '+file)
         out=copy(ROOT/file)
         if sha(out)!=digest:
             raise ValueError('Check native manifest: '+file)
         if out.name in ('haas-cpu.exe','haas-vulkan.exe'):
             normalize_diagnostics(out)
-    for exe in ('Haas.exe','Haas-DesktopWorker.exe','ffmpeg.exe','ffprobe.exe','haas-vulkan.exe','haas-cpu.exe'):
+    for exe in ('Haas.exe','Haas-DesktopWorker.exe','Haas.exe.config','Haas-DesktopWorker.exe.config','ffmpeg.exe','ffprobe.exe','haas-vulkan.exe','haas-cpu.exe'):
         if not (dest/'bin'/exe).is_file():
             raise FileNotFoundError('Incomplete native manifest: '+exe)
     listing=[sha(p)+'  '+str(p.relative_to(dest)) for p in sorted(dest.rglob('*')) if p.is_file()]

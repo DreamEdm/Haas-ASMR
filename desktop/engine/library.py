@@ -4,7 +4,7 @@ import re
 import unicodedata
 import uuid
 from collections import Counter, defaultdict
-from pathlib import Path
+from storage import Path
 
 import prepare_script as prep
 from storage import inside, digest, write
@@ -158,7 +158,7 @@ def attach(track,choices):
                    and not choices[0].get('uncertain') else -2)
 
 def paths_in(folder):
-    for d,dirs,files in os.walk(folder):
+    for d,dirs,files in Path(folder).walk():
         dirs[:]=sorted(s for s in dirs if not IGNORE.search(s) and not (Path(d)/s).is_junction() and not (Path(d)/s).is_symlink())
         for name in sorted(files):
             p=Path(d)/name
@@ -371,7 +371,7 @@ def match_script_folder(tracks: list[dict],folder: Path,reader: prep.PdfReader,s
 def discover(inputs,defaults,reader=None,cache_root=None):
     items=[Path(p).resolve(strict=True) for p in inputs]
     single=len(items)==1 and items[0].is_dir()
-    home=items[0] if single else Path(os.path.commonpath([p.parent for p in items]))
+    home=items[0] if single else Path(os.path.commonpath([str(p.parent) for p in items]))
     files=list(paths_in(home)) if single else items
     media=[p for p in files if p.suffix[1:].lower() in MEDIA]
     subs=[p for p in files if p.suffix.lower()=='.vtt' and not re.search(r'\.(?:zh|zh-cn|cn)(?:\.\d+)?\.vtt$',p.name,re.I)]
@@ -445,12 +445,25 @@ def plan(job,config):
             used.add(target)
             v['base']=str(target)
             v['target']=str(available(target,None,opt['mode']=='asr'))
+            v['shortened']=shortened(target,Path(v['target']))
+
+def shortened(original,target):
+    return not target.name.startswith(original.stem+'.')
+
+def output_name(path,extra):
+    tail=extra+path.suffix
+    raw=path.stem.encode('utf-16-le')
+    if len(raw)+len(tail.encode('utf-16-le'))<=510:
+        return path.stem+tail
+    tail='-'+digest(path.stem)[:12]+tail
+    # Discard a split surrogate pair at the boundary, never half an emoji.
+    return raw[:510-len(tail.encode('utf-16-le'))].decode('utf-16-le','ignore')+tail
 
 def available(path,data,japanese):
     suffix='.ja' if japanese else '.zh-CN'
     for n in range(10000):
         extra='' if n==0 else suffix if n==1 else suffix+'.'+str(n)
-        p=path.with_name(path.stem+extra+path.suffix)
+        p=path.with_name(output_name(path,extra))
         if not os.path.lexists(p) or (data is not None and p.is_file() and not p.is_symlink() and p.read_bytes()==data):
             return p
     raise ValueError('目标目录同名文件过多')

@@ -62,6 +62,7 @@ function Detail({j,t,i,selection}:{j:Job,t:Track,i:number,selection?:Selection})
    {t.versions.map(v=><div key={v.path} className="version">
     <div className="versionPath">{selection&&t.versions.length>1&&<Mark selection={selection} paths={[v.path]} label={'选择版本 '+v.path}/>}<span>{v.path}</span></div>{v.source&&v.source!==v.path&&j.options.mode!=='asr'&&<small>已有日语字幕　{v.source}</small>}
     <small>{j.outputs.some(o=>o.path===v.target)?'已核验':'预计输出'}</small><div>{j.planError||v.target}</div>
+    {!j.planError&&v.shortened&&<small>文件名超长，字幕名已缩短，播放器可能需要手动载入。</small>}
     {v.report&&<small>{v.report}</small>}
     {j.outputs.some(o=>o.path===v.target)&&<GlassButton size="sm" icon={<ArrowUpRight/>} onClick={()=>send('open',{path:v.target.slice(0,v.target.lastIndexOf('\\'))})}>打开所在文件夹</GlassButton>}
    </div>)}

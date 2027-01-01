@@ -1,8 +1,28 @@
 import hashlib
 import json
 import os
-from pathlib import Path
+from pathlib import Path as SystemPath
 import tempfile
+
+def display_path(value):
+    if value.startswith('\\\\?\\UNC\\'):
+        return '\\\\'+value[8:]
+    if value.startswith('\\\\?\\') and value[5:7]==':\\':
+        return value[4:]
+    return value
+
+class Path(SystemPath):
+    """Keep normal names in the UI and cache keys, extend only Windows I/O paths."""
+    def __fspath__(self):
+        value=str(self)
+        if (os.name!='nt' or not os.path.isabs(value) or value.startswith(('\\\\?\\','\\\\.\\'))
+                or len(value.encode('utf-16-le','surrogatepass'))<248*2):
+            return value
+        value=os.path.normpath(value)
+        return '\\\\?\\UNC\\'+value[2:] if value.startswith('\\\\') else '\\\\?\\'+value
+
+    def resolve(self,strict=False):
+        return Path(display_path(str(super().resolve(strict=strict))))
 
 ENGINE=Path(__file__).resolve().parent
 ROOT=ENGINE.parent.parent

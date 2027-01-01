@@ -1,6 +1,6 @@
 import hashlib
 import os
-from pathlib import Path
+from storage import Path
 import re
 import subprocess
 import time
@@ -20,7 +20,7 @@ def run_haas(work,device,args,report):
     if not exe.exists():
         raise ValueError('缺少桌面转录组件，请完整解压发行包')
     work.mkdir(exist_ok=True,parents=True)
-    cmd=[exe,'--output-dir',work,'--'+device,'--formats','vtt',*args]
+    cmd=[exe,'--output-dir',work,'--'+device,'--formats','vtt',*map(str,args)]
     # Keep transient decoder files within the managed task, including after interruption.
     audio=next(p for p in work.parents if p.name in ('bank','ja')).parent/'audio'
     audio.mkdir(parents=True,exist_ok=True)
@@ -190,8 +190,8 @@ def make_ja(job,t,v,scripts,cache,report):
             flags=['--postprocess','full','--script',script,'--bank',bank]
     work=path.parent/uuid.uuid4().hex
     report('转录中',0)
-    info=run_haas(work,opt['device'],[*flags,p],report)
-    out=work/(p.stem+'.vtt')
+    info=run_haas(work,opt['device'],['--desktop-result',*flags,p],report)
+    out=work/'result.vtt'
     if not out.exists():
         raise ValueError('未生成有效字幕，请检查静音或识别结果')
     result=out.read_text('utf-8-sig')
@@ -209,6 +209,7 @@ def publish(version,content,japanese):
     if target.read_bytes()!=content:
         raise ValueError('成品复读失败：'+target.name)
     version['target']=str(target)
+    version['shortened']=library.shortened(original,target)
     return dict(path=str(target),reused=reused,sha=hashlib.sha256(content).hexdigest())
 
 def process(job,cache,config,rules,notify,send=lambda event:None):

@@ -3,7 +3,7 @@ from concurrent.futures import ThreadPoolExecutor
 from copy import deepcopy
 import json
 import os
-from pathlib import Path
+from storage import Path
 import shutil
 import sys
 import threading
